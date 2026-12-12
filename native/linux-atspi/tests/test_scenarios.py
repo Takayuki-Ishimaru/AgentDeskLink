@@ -256,13 +256,15 @@ class RealWindowManagerTest(ScenarioBase):
                 return False
 
         for _ in range(3):
-            # The preceding click deliberately activates this window. Close it
-            # before rearming the fixture so the WM's focus-stealing policy
-            # cannot defer the reset to the original window.
+            # Map the second window and wait for the WM before capturing the
+            # baseline. The tested action activates an already mapped window.
             self.command('close-other')
             self.assertTrue(wait_for(other_window_closed))
+            self.command('activate-other')
+            self.assertTrue(wait_for(lambda: 'active' in window_states(self.app).get('ADL Other', ())))
             self.command('activate-main')
             self.assertTrue(wait_for(lambda: 'active' in window_states(self.app).get('ADL Fixture', ())))
+            self.assertNotIn('active', window_states(self.app)['ADL Other'])
             helper = self.helper()
             target, session_id, snapshot = self.session(helper)
             reply = self.act(helper, target, session_id, snapshot, 'button', 'Steal window focus', action='click')

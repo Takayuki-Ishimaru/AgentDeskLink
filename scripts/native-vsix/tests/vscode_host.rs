@@ -122,6 +122,8 @@ fn archive(build: &Build) -> PathBuf {
         Command::new("curl")
             // Only the exact pinned HTTPS URL, without the caller's curl configuration.
             .args(["--disable", "--fail", "--silent", "--show-error"])
+            // An interrupted transfer is retried before the digest is checked.
+            .args(["--retry", "2", "--retry-all-errors", "--retry-delay", "1"])
             .args(["--proto", "=https", "--connect-timeout", "20"])
             .args(["--max-time", "900", "--max-filesize", "419430400"])
             .arg("--output")
@@ -819,14 +821,16 @@ fn packaged_extension_runs_in_vscode() {
         env::var_os("ADL_VSIX_SMOKE_ARCHIVE").expect("set ADL_VSIX_SMOKE_ARCHIVE to a VSIX"),
     );
     let level = level();
-    let scratch = tempfile::Builder::new().prefix("adl-vscode-").tempdir().unwrap();
-    // macOS' temporary directory may be under the /var symlink. The operation
-    // control writer deliberately rejects symbolic links in parent directories.
-    #[cfg(target_os = "macos")]
-    let resolved = scratch.path().canonicalize().expect("resolving the test directory");
-    #[cfg(target_os = "macos")]
-    let root = resolved.as_path();
-    #[cfg(not(target_os = "macos"))]
+    let mut temporary = tempfile::Builder::new();
+    temporary.prefix("adl-vscode-");
+    // Keep the macOS profile's Unix socket path short. The /private path also
+    // avoids /tmp and /var symlinks, which the operation control writer rejects.
+    let scratch = if cfg!(target_os = "macos") {
+        temporary.tempdir_in("/private/tmp")
+    } else {
+        temporary.tempdir()
+    }
+    .expect("creating the VS Code test directory");
     let root = scratch.path();
     let program = vscode(root);
     let extension = unpack_extension(&vsix, &root.join("package"));

@@ -80,6 +80,7 @@ def activate_other(_button=None):
     # Test-only focus thief: presents a second top-level window, so the window manager moves the active window away.
     if other[0] is None:
         win = Gtk.Window(title='ADL Other')
+        win.set_transient_for(window)
         win.set_default_size(200, 80)
         win.add(accessible(Gtk.Entry(), 'OtherText', 'Other'))
         win.show_all()
