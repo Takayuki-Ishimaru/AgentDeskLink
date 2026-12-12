@@ -6,6 +6,7 @@ const vscode = require('vscode');
 
 const commands = ['agentdesklink.openLogs', 'agentdesklink.emergencyStop', 'agentdesklink.openSettings'];
 const settle = ms => new Promise(done => setTimeout(done, ms));
+const stage = value => fs.writeFile(process.env.ADL_VSCODE_ENTRY_STAGE, value, { mode: 0o600 });
 
 async function waitForPanel() {
   const until = Date.now() + 20000;
@@ -48,9 +49,11 @@ async function stockWebviewReady() {
 }
 
 exports.run = async function () {
+  await stage('activate extension');
   const extension = vscode.extensions.getExtension('agentdesklink.agentdesklink');
   if (!extension) throw new Error('the packaged extension is not visible to VS Code');
   await extension.activate();
+  await stage('list commands');
   const wanted = extension.packageJSON.contributes.commands.map(entry => entry.command);
   const known = await vscode.commands.getCommands(true);
   const missing = wanted.filter(id => !known.includes(id));
@@ -60,11 +63,13 @@ exports.run = async function () {
   const pause = Number(process.env.ADL_VSCODE_HOST_SETTLE_MS || 2000);
   await settle(pause);
   for (const id of commands) {
+    await stage(id);
     await vscode.commands.executeCommand(id);
     if (id === 'agentdesklink.openSettings' && expectPanel && !(await waitForPanel())) {
       if (process.platform !== 'darwin' || process.env.ADL_VSCODE_HOSTED_MAC_CONTROL !== '1') {
         throw new Error('The AgentDeskLink settings Webview did not complete ready and render');
       }
+      await stage('stock Webview');
       if (await stockWebviewReady()) {
         throw new Error('The stock VS Code Webview responded, but the AgentDeskLink settings Webview did not');
       }

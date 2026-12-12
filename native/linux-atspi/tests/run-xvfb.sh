@@ -23,7 +23,7 @@ Xvfb "${display_args[@]}" -displayfd 3 -screen 0 1280x800x24 -nolisten tcp \
 XVFB_PID=$!
 trap 'kill "$XVFB_PID" 2>/dev/null; wait "$XVFB_PID" 2>/dev/null; rm -rf -- "$scratch"' EXIT
 display=
-for _ in $(seq 1 50); do
+for _ in $(seq 1 150); do
   if ! kill -0 "$XVFB_PID" 2>/dev/null; then break; fi
   if IFS= read -r number <"$scratch/display" && [[ "$number" =~ ^[0-9]+$ ]]; then
     display="$number"

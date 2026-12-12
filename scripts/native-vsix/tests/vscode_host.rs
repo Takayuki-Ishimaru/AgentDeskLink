@@ -229,6 +229,7 @@ fn environment(
     changes.push(("PATH".into(), Some(path.into())));
     changes.push(("ADL_EXTENSION_HOST_TRACE".into(), Some(output.trace.as_os_str().into())));
     changes.push(("ADL_VSCODE_ENTRY_DONE".into(), Some(output.entry_done.as_os_str().into())));
+    changes.push(("ADL_VSCODE_ENTRY_STAGE".into(), Some(output.entry_stage.as_os_str().into())));
     changes.push(("ADL_VSCODE_EXPECT_PANEL".into(), Some(if expect_panel { "1" } else { "0" }.into())));
     for name in [
         "HOME",
@@ -506,6 +507,7 @@ enum HostExit {
 struct RunOutput {
     trace: PathBuf,
     entry_done: PathBuf,
+    entry_stage: PathBuf,
     packaged: bool,
     hosted_mac_control: bool,
 }
@@ -617,8 +619,9 @@ impl Session {
         assert!(
             matches!(self.exit, HostExit::Exited(0) | HostExit::CompletedBeforeAppExit)
                 && self.output.entry_completed(),
-            "VS Code or its test entry did not complete ({:?}):\n{}",
+            "VS Code or its test entry did not complete ({:?}, entry stage: {}):\n{}",
             self.exit,
+            fs::read_to_string(&self.output.entry_stage).as_deref().unwrap_or("not started"),
             trace.dump()
         );
     }
@@ -632,6 +635,7 @@ fn open(program: &Path, scratch: &Path, extension: &Path, packaged: bool, level:
     let output = RunOutput {
         trace: root.join("trace.jsonl"),
         entry_done: root.join("entry-done"),
+        entry_stage: root.join("entry-stage"),
         packaged,
         hosted_mac_control: cfg!(target_os = "macos")
             && packaged
@@ -663,6 +667,14 @@ fn open(program: &Path, scratch: &Path, extension: &Path, packaged: bool, level:
     .to_vec();
     if !cfg!(target_os = "macos") {
         arguments.push("--disable-gpu".into());
+    } else {
+        // The pinned VS Code's extension tests isolate built-ins and the OS keychain.
+        arguments.extend([
+            "--disable-extensions".into(),
+            "--disable-telemetry".into(),
+            "--no-cached-data".into(),
+            "--use-inmemory-secretstorage".into(),
+        ]);
     }
     if cfg!(target_os = "linux") && env::var_os("ADL_VSCODE_NO_SANDBOX").is_some_and(|v| v == "1") {
         arguments.push("--no-sandbox".into());
@@ -897,6 +909,7 @@ fn recovery_of_a_lingering_app_needs_completion_and_expected_sidecar_state() {
     let mut output = RunOutput {
         trace: scratch.path().join("trace.jsonl"),
         entry_done: scratch.path().join("entry-done"),
+        entry_stage: scratch.path().join("entry-stage"),
         packaged: true,
         hosted_mac_control: false,
     };
