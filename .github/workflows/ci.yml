@@ -43,9 +43,8 @@ jobs:
             Linux) chrome=/opt/google/chrome/chrome ;;
             macOS)
               chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-              # Config tests require real parent paths, and browser IPC needs a short path.
-              test_tmp=$(mktemp -d /private/tmp/adl-browser.XXXXXXXX)
-              trap 'rm -rf -- "$test_tmp"' EXIT
+              # Use real parent paths for config tests and leave cleanup to the runner.
+              test_tmp=$(cd -P -- "$RUNNER_TEMP" && mktemp -d "$PWD/adl.XXXXXXXX")
               export TMPDIR="$test_tmp"
               ;;
             Windows) chrome="C:/Program Files/Google/Chrome/Application/chrome.exe" ;;
@@ -211,8 +210,7 @@ jobs:
             export CHROME_DEVEL_SANDBOX=/opt/google/chrome/chrome-sandbox
           else
             export ADL_NATIVE_TEST_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-            test_tmp=$(mktemp -d /private/tmp/adl-packaged.XXXXXXXX)
-            trap 'rm -rf -- "$test_tmp"' EXIT
+            test_tmp=$(cd -P -- "$RUNNER_TEMP" && mktemp -d "$PWD/adl.XXXXXXXX")
             export TMPDIR="$test_tmp"
           fi
           test -x "$ADL_NATIVE_TEST_SERVER"
