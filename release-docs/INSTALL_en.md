@@ -2,21 +2,47 @@
 
 [日本語](INSTALL.md) | **English**
 
-Target version: `0.1.12` (beta)
+Target version: `0.2.0` (beta)
+
+## Native edition
+
+The `-native.vsix` starts the Rust `agentdesklink` executable as the MCP server. The package contains no Node.js executable or Playwright SDK. The settings interface runs in VS Code's own extension host.
+
+Install Chrome or Edge to open explicitly granted public HTTP(S) sites and run JavaScript in a headless browser. Add each site origin in VS Code settings. If the page loads scripts or data from another origin, add it to the resource origins. For local test pages, allow loopback and add an HTTP origin such as `http://127.0.0.1:8080`.
+
+- Ask mode shows the destination and a summary of values for form submissions and same-origin POST, PUT, PATCH, and DELETE requests started synchronously by a main-frame click. Each approved request is sent once. Writes started later by timers are blocked. Use `adl_forms` and `adl_prepare_form` to select a same-origin URL-encoded HTML POST form directly.
+- The VSIX bundles a desktop helper for Windows UI Automation, macOS Accessibility, or Linux AT-SPI. Configure the application ID and absolute executable path. Use `adl_prepare_desktop` to request approval for a click, fill, check, select, or scroll on a supported control.
+- On macOS, use the bundle identifier and the executable under `.app/Contents/MacOS/`, then grant Accessibility permission to the helper. On Linux, use the AT-SPI application name and absolute executable path in a desktop session with `at-spi2-core` running.
+- The browser uses a dedicated temporary profile. It does not share your usual browser sign-in state.
+
+To run the Rust executable directly from an MCP client without VS Code, use `agentdesklink --config <config-file>` and specify `browserOrigins` and `browserJavaScript`. Setting `allowFormSubmission: true` lets the client commit prepared confirmations. This mode has no VS Code approval dialog. To access the desktop, set `desktop.helper`, `desktop.applicationId`, and `desktop.applicationPath`. Set `desktop.operationMode` to `"standard"` to allow mutations that the helper classifies as ordinary actions.
+
+On the target OS and architecture, run `cargo adl-package` from the repository root to build the VSIX (it builds the extension entry too; neither Node.js nor npm is needed), then `cargo adl-verify --require-desktop-helper` to check it. Run `cargo build --release --locked --manifest-path native/agentdesklink/Cargo.toml` to build the standalone MCP executable.
+
+For standalone use, configure the absolute executable path as your MCP client's command and pass `--config` followed by the path to a configuration file such as this one.
+
+```json
+{
+  "allowLoopback": true,
+  "browserOrigins": ["http://127.0.0.1:8080"]
+}
+```
+
+Set `browserExecutable` to the browser's absolute path if it is installed outside a standard location.
 
 ## Requirements
 
 - VS Code 1.101 or newer.
-- The common `agentdesklink-0.1.12.vsix` package. Check the [supported environments and known limitations](KNOWN_ISSUES_en.md).
-- A network connection for the first Chromium download if Chrome is not installed.
+- The common `agentdesklink-0.2.0-native.vsix` or the native VSIX for your platform. Check the [supported environments and known limitations](KNOWN_ISSUES_en.md).
+- An installed Chrome, Edge, or Chromium browser for browser operations.
 
-One VSIX bundles Node.js and image-processing libraries for macOS / Apple silicon, Windows x64 and Linux x64. It also includes the macOS, Windows and Linux desktop helpers (the Linux helper is a Python 3 script that needs the OS python3-gi packages). It selects the matching runtime at startup, so no separate build is needed.
+The common VSIX bundles Rust runtimes and desktop helpers for macOS / Apple silicon, Windows x64, and Linux x64. It selects the matching runtime at startup. Linux desktop control requires `at-spi2-core`.
 
 The distribution file is shared across these operating systems. This common VSIX does not support macOS x64, Windows arm64 or Linux arm64.
 
 ## Installation
 
-1. Download `agentdesklink-0.1.12.vsix` and `SHA256SUMS` from the release page.
+1. Download the common or platform-specific native VSIX and `SHA256SUMS` from the release page.
 2. Compute the SHA-256 using the [update guide](UPDATES_en.md) and confirm it matches the list.
 3. In the VS Code Command Palette, choose “Extensions: Install from VSIX...” and select the VSIX.
 4. Open the folder you want to use, review its contents and trust the workspace.
@@ -82,7 +108,7 @@ Turn off `browserHeadless` and pause automation with `adl_handoff` and `pause`. 
 
 See [operation settings and approvals](OPERATIONS.md) for details.
 
-The extension uses its bundled Node.js and helper without manual path settings. Chrome runs with a dedicated profile and does not share your usual sign-in state. If Chrome is unavailable, a dedicated Chromium is downloaded and reused.
+The extension starts the bundled Rust server and helper. It detects Chromium-based browsers installed in standard locations.
 
 When launching the CLI from another MCP host, supply a policy JSON with `--config`. That configuration is separate from the VS Code extension.
 
@@ -91,7 +117,7 @@ When launching the CLI from another MCP host, supply a policy JSON with `--confi
 - **macOS**: desktop control requires Accessibility permission, and image capture requires Screen Recording. Grant these in System Settings.
 - **Windows**: run the target application and server in the same interactive session.
 - **Linux x64 (Ubuntu 24.04)**: browser operations are supported. Install the operating system shared libraries needed by Chrome or Chromium and run as a regular user with a working OS sandbox. If libraries are missing, install the browser runtime dependencies through your operating system package manager.
-- **Linux desktop control (AT-SPI2)**: install `sudo apt install python3-gi gir1.2-atspi-2.0 at-spi2-core` and enable accessibility (GNOME: `gsettings set org.gnome.desktop.interface toolkit-accessibility true`; on other X11 desktops a running `at-spi-bus-launcher` is enough). In the settings panel the application ID is the AT-SPI application name and the path is the absolute executable (`readlink /proc/<pid>/exe`; for scripted applications this is the interpreter). List application names with:
+- **Linux desktop control (AT-SPI2)** — Run `sudo apt install at-spi2-core` and enable accessibility. On GNOME, run `gsettings set org.gnome.desktop.interface toolkit-accessibility true`. On other X11 desktops, a running `at-spi-bus-launcher` is enough. In the settings panel, enter the AT-SPI application name and the absolute executable path. `readlink /proc/<pid>/exe` gives that path, which is the interpreter for a scripted application. Install `python3-gi` and `gir1.2-atspi-2.0` to use the diagnostic command below.
 
   ```sh
   python3 -c "import gi; gi.require_version('Atspi','2.0'); from gi.repository import Atspi; d=Atspi.get_desktop(0); print(*[(a.get_name(), a.get_process_id()) for a in (d.get_child_at_index(i) for i in range(d.get_child_count())) if a], sep='\n')"
@@ -99,7 +125,7 @@ When launching the CLI from another MCP host, supply a policy JSON with `--confi
 
   Supported are window observation and the semantic actions click / fill / check / select / scroll. The standard tier refuses consequential controls (delete, send, purchase, login and similar) and sensitive fields such as passwords (sensitive fields stay refused even with all operations allowed). Physical input, window images and application launch/quit are unsupported on Linux and listed under `platform_unsupported` in `adl_capabilities`. Native Wayland apps expose size but no screen position or display ID. XWayland apps still return an X display ID within a Wayland session. GTK 4 check boxes have no AT-SPI action, so `check` is reported as unsupported for them. Switching a GTK page tab keeps the session and returns the warning `focus_moved`; observe again before the next action. If another window or application becomes active, the session is closed with `desktop_focus_changed`. `select` accepts a `value` on a combo box, list or tab list and chooses the option by name. Without the prerequisite packages or an accessibility bus, operations fail with reason `linux_accessibility_unavailable`.
 
-Ubuntu 24.04 restricts user namespaces, so automatically downloaded Chromium may need an administrator to configure its sandbox. Use an OS-installed Chrome or ask your administrator to review Chromium's [sandbox setup](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). AgentDeskLink does not change operating system settings automatically or launch Chromium with its sandbox disabled.
+Ubuntu 24.04 restricts user namespaces, so an administrator may need to configure the sandbox for the installed Chromium. Ask your administrator to review Chromium's [sandbox setup](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). AgentDeskLink does not change operating system settings automatically or launch Chromium with its sandbox disabled.
 
 Virtual workspaces are not supported. MCP cannot be enabled in an untrusted workspace.
 

@@ -2,11 +2,11 @@
 
 **日本語** | [English](UPDATES_en.md)
 
-対象バージョン: `0.1.12`
+対象バージョン: `0.2.0`
 
-## 0.1.2 以前からの更新
+## ネイティブ版への切り替え
 
-0.1.3 から OS 共通の VSIX を配布しています。この版のファイル名は `agentdesklink-0.1.12.vsix` です。0.1.2 以前の更新機能はこのファイル名に対応していないため、公式リリースページから共通 VSIX と `SHA256SUMS` を取得し、ハッシュを確認して手動でインストールしてください。インストール後は VS Code のウィンドウを再読み込みします。
+互換版からネイティブ版に切り替える場合は、共通の `agentdesklink-0.2.0-native.vsix` または OS 別のネイティブ VSIX と `SHA256SUMS` を取得し、ハッシュを確認して手動でインストールします。インストール後は VS Code のウィンドウを再読み込みします。
 
 更新後は[インストールガイド](INSTALL.md)に従い、実効権限を確認してください。信頼済みワークスペースでは全操作・全 URL・全アプリを既定で許可します。必要に応じて権限段階と対象範囲を絞ってください。明示的に保存済みの拒否設定と既存の制限する段階は保持します。
 
@@ -15,8 +15,8 @@
 更新元は GitHub の公式リポジトリ [Takayuki-Ishimaru/AgentDeskLink](https://github.com/Takayuki-Ishimaru/AgentDeskLink/releases) に固定されています。URL を設定する必要はありません。拡張機能は GitHub の Releases API（`https://api.github.com/repos/Takayuki-Ishimaru/AgentDeskLink/releases?per_page=100`）を読み、直近 100 件のリリースから更新を探します。
 
 - 現在の版より新しい SemVer タグを持つ、公開済みのリリースが対象です。GitHub のプレリリース（ベータ版）も含まれます。ドラフトや版番号として解釈できないタグは使いません。
-- v0.1.11 の更新機能は、同じリリースに対応 OS・CPU 別の `agentdesklink-<OS>-<CPU>-<版>.vsix` があれば優先します。なければ macOS / Apple silicon、Windows x64、Linux x64 では共通の `agentdesklink-<版>.vsix` を選びます。同梱ランタイムは起動時に選択します。
-- 共通 VSIX の対象外の OS・CPU では、その共通ファイルをインストールしません。0.1.3〜0.1.10 の更新機能でも、このリリースの共通 VSIX を取得できます。
+- ネイティブ版の更新機能は、実行環境に合う `agentdesklink-<OS>-<CPU>-<版>-native.vsix` を選びます。共通のネイティブ VSIX は手動でインストールできます。
+- 旧互換版の更新機能は `-native.vsix` を選べないため、ネイティブ版へ切り替えるときは手動インストールが必要です。
 - ダウンロードした VSIX の SHA-256 を、GitHub が配布ファイルに付けたダイジェストと必ず照合します。一致しない場合はインストールしません。
 
 以前の `agentdesklink.updateManifestUrl` 設定は使用しません。
@@ -34,10 +34,13 @@
 
 ## リリースの形式
 
-このリリースに添付する VSIX は 1 つです。
+ネイティブ版のファイル名は次の形式です。
 
 ```text
-agentdesklink-0.1.12.vsix
+agentdesklink-0.2.0-native.vsix
+agentdesklink-darwin-arm64-0.2.0-native.vsix
+agentdesklink-linux-x64-0.2.0-native.vsix
+agentdesklink-win32-x64-0.2.0-native.vsix
 ```
 
 拡張機能はこの名前と GitHub が返す `sha256:` ダイジェスト、`https://github.com/Takayuki-Ishimaru/AgentDeskLink/releases/download/<タグ>/<配布ファイル名>` の正規 URL を使って配布ファイルを特定します。独自の更新情報ファイル（`update.json` など）は読みません。
@@ -49,19 +52,19 @@ agentdesklink-0.1.12.vsix
 macOS:
 
 ```sh
-shasum -a 256 agentdesklink-0.1.12.vsix
+shasum -a 256 agentdesklink-0.2.0-native.vsix
 ```
 
 Windows PowerShell:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\agentdesklink-0.1.12.vsix | Format-List Hash
+Get-FileHash -Algorithm SHA256 .\agentdesklink-0.2.0-native.vsix | Format-List Hash
 ```
 
 Linux:
 
 ```sh
-sha256sum agentdesklink-0.1.12.vsix
+sha256sum agentdesklink-0.2.0-native.vsix
 ```
 
 一覧と一致しない場合は、そのファイルをインストールせず、公式リポジトリのリリースページから取得し直してください。

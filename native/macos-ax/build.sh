@@ -1,16 +1,26 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+source ./build-helper.sh
 mkdir -p build/ADLFixture.app/Contents/MacOS
-swiftc -swift-version 5 -target arm64-apple-macos14.0 -typecheck -strict-concurrency=complete -warnings-as-errors src/Contract.swift src/Capture.swift src/Interactive.swift src/Lifecycle.swift src/main.swift
-swiftc -swift-version 5 -target arm64-apple-macos14.0 -O src/Contract.swift src/Capture.swift src/Interactive.swift src/Lifecycle.swift src/main.swift -o build/adl-macos-ax-helper
+
+# Contract tests (platform-independent logic plus the macOS-only unit tests that
+# need no permission). Tests that need a real Mac session are #[ignore]d; run
+# them explicitly with:  cargo test --locked --manifest-path rust/Cargo.toml -- --ignored
+host_arch="$(uname -m)"
+cargo test --locked --manifest-path rust/Cargo.toml --target-dir build/rust
+
+adl_build_helper arm64 build/adl-macos-ax-helper build/rust
+if [[ "$host_arch" != arm64 ]]; then adl_build_rust "$host_arch" build/rust; fi
+codesign --force --sign - build/adl-macos-ax-helper
+
+# Test application (stays Swift) and the synthetic business fixture.
 swiftc -swift-version 5 -target arm64-apple-macos14.0 -O fixture/main.swift -o build/ADLFixture.app/Contents/MacOS/ADLFixture
 cat > build/ADLFixture.app/Contents/Info.plist <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.agentdesklink.fixture</string><key>CFBundleExecutable</key><string>ADLFixture</string><key>CFBundleName</key><string>ADL Fixture</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>
 PLIST
-codesign --force --sign - build/adl-macos-ax-helper
 codesign --force --sign - build/ADLFixture.app
 
 rm -rf build/ADLHuman.app
@@ -19,20 +29,7 @@ cp -R build/ADLFixture.app build/ADLHuman.app
 codesign --force --sign - build/ADLHuman.app
 swiftc -swift-version 5 -target arm64-apple-macos14.0 -O tools/monitor.swift -o build/adl-macos-monitor
 
-swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -O src/Contract.swift tests/main.swift -o build/adl-macos-contract-tests
-build/adl-macos-contract-tests
-
-swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -O src/Contract.swift tests/semantic/main.swift -o build/adl-semantic-replay-tests
-build/adl-semantic-replay-tests tests/semantic/cases.json
-
-swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -O src/Contract.swift src/Capture.swift src/Interactive.swift src/Lifecycle.swift tests/lifecycle/main.swift -o build/adl-macos-lifecycle-tests
-build/adl-macos-lifecycle-tests
-
-swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -O src/Contract.swift src/Capture.swift src/Interactive.swift tests/capture/main.swift -o build/adl-macos-capture-tests
-build/adl-macos-capture-tests
-
-swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -O src/Contract.swift src/Capture.swift src/Interactive.swift tests/interactive/main.swift -o build/adl-macos-interactive-tests
-build/adl-macos-interactive-tests
-
-swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -O src/Contract.swift src/Capture.swift src/Interactive.swift tests/recovery-probe/main.swift -o build/adl-macos-recovery-probe
+# Runtime-only probe used by tools/interactive-smoke.mjs (never run by the contract tests).
+adl_build_rust "$host_arch" build/rust adl-macos-recovery-probe
+cp "build/rust/$(adl_rust_target "$host_arch")/release/adl-macos-recovery-probe" build/adl-macos-recovery-probe
 codesign --force --sign - build/adl-macos-recovery-probe

@@ -1,0 +1,51 @@
+[package]
+name = "agentdesklink"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[[bin]]
+name = "agentdesklink"
+path = "src/main.rs"
+
+# Test-only stand-in for the native desktop helpers. Integration tests reach it
+# through CARGO_BIN_EXE_adl-fake-desktop-helper; release packaging builds only
+# `--bin agentdesklink`.
+[[bin]]
+name = "adl-fake-desktop-helper"
+path = "tests/support/fake_desktop_helper.rs"
+test = false
+bench = false
+doc = false
+
+[dependencies]
+adl-chromium-driver = { path = "../chromium-driver" }
+adl-engine-core = { path = "../engine-core" }
+adl-extension-core = { path = "../extension-core" }
+adl-mcp-protocol = { path = "../mcp-protocol" }
+adl-visual-codec = { path = "../visual-codec" }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+ctrlc = { version = "3", features = ["termination"] }
+httparse = "1"
+percent-encoding = "2"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.10"
+subtle = "2.6"
+tempfile = "3"
+url = "2"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+png = "=0.18.1"
+zip = { version = "=0.6.6", default-features = false, features = ["deflate"] }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

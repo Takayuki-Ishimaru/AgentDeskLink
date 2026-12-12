@@ -12,10 +12,10 @@ AgentDeskLink は、AI エージェントとローカルのブラウザ・デス
 
 [はじめる](release-docs/INSTALL.md) · [できること](#できること) · [対応環境](#対応環境) · [リリースガイド](release-docs/README.md) · [MIT License](LICENSE)
 
-> **0.1.12 / ベータ版**\
+> **0.2.0 / ベータ版**\
 > 利用範囲を限定して提供しています。導入前に[対応環境と既知の制限](release-docs/KNOWN_ISSUES.md)を確認してください。
 
-このバージョンでは、信頼済みワークスペースの初期設定を全操作に変更し、用途別の権限選択と保存状態の案内を改善しました。長い選択肢の検索、観測応答のバイト上限、表や定義リスト内の個人情報マスク、デスクトップの対象取得も改善しています。[変更点](release-docs/RELEASE_NOTES_ja.md)と[操作設定・承認のガイド](release-docs/OPERATIONS.md)を確認してください。
+0.2.0 では、MCP サーバーとデスクトップ用ヘルパーを Rust のネイティブ版に統一しました。ブラウザー操作には、インストール済みの Chrome、Edge、または Chromium を使用します。旧互換版からの切り替え手順は[変更点](release-docs/RELEASE_NOTES_ja.md)と[更新ガイド](release-docs/UPDATES.md)を確認してください。
 
 ## できること
 
@@ -30,13 +30,13 @@ AgentDeskLink は、AI エージェントとローカルのブラウザ・デス
 
 ## VS Code ではじめる
 
-1. 共通パッケージ `agentdesklink-0.1.12.vsix` を取得し、「拡張機能: VSIXからのインストール」で導入します。
+1. 共通パッケージ `agentdesklink-0.2.0-native.vsix` または環境に合う OS 別ネイティブ版を取得し、「拡張機能: VSIXからのインストール」で導入します。
 2. フォルダーを開き、ワークスペースを信頼します。
 3. アクティビティバーの **AgentDeskLink** を開きます。
 4. **設定を開く**から「現在の権限」を確認します。新規設定では全操作・全 URL・全アプリが有効です。旧設定がある場合は以前の権限を引き継ぎます。必要なら読み取り専用・通常操作・個別承認へ切り替え、対象を限定します。
 5. MCP は信頼済みワークスペースで既定オンです。以前オフにした場合は **このワークスペースで MCP を有効にする**をオンにし、MCP 管理画面でサーバーを起動します。
 
-**Node.js の別途インストールや helper のビルドは不要です。** 同じ VSIX に各 OS 用のランタイムを同梱し、起動時に自動で選びます。Chrome は専用プロファイルで利用し、見つからない場合は初回に専用 Chromium を自動取得します。
+**Node.js の別途インストールや helper のビルドは不要です。** 共通 VSIX は起動時に環境に合う Rust ランタイムとデスクトップ用ヘルパーを選びます。ブラウザー操作には、インストール済みの Chrome、Edge、または Chromium を専用プロファイルで使います。
 
 AgentDeskLink 自体に外部 AI の API キーは不要です。AI の接続・認証は利用する MCP ホスト側で行います。
 
@@ -54,7 +54,7 @@ AgentDeskLink 自体に外部 AI の API キーは不要です。AI の接続・
 | --- | --- |
 | **macOS 14 以上 / Apple silicon** | ブラウザ・デスクトップ。OS のアクセシビリティ権限、画像取得には画面収録権限が必要 |
 | **Windows 11 x64** | ブラウザ・デスクトップ。デスクトップ操作は対象アプリと同じ対話セッションで実行 |
-| **Linux x64（Ubuntu 24.04）** | ブラウザ・デスクトップ（AT-SPI2 による意味的操作）。ブラウザには Chrome または Chromium の実行に必要な共有ライブラリと OS sandbox、デスクトップには python3-gi・gir1.2-atspi-2.0・at-spi2-core が必要 |
+| **Linux x64（Ubuntu 24.04）** | ブラウザ・デスクトップ（AT-SPI2 による意味的操作）。ブラウザには Chrome または Chromium の実行に必要な共有ライブラリと OS sandbox、デスクトップには at-spi2-core が必要 |
 
 macOS と Windows では、CLI のポリシーで明示的に許可したアプリの状態確認・起動・通常終了も利用できます。Windows で起動するアプリは専用の Win32 デスクトップに配置します。
 
@@ -79,7 +79,7 @@ OS・アプリ・表示構成によって利用できる操作は異なります
 
 パネルで可視ブラウザ、アイドル期限、認証なしの HTTP(S) プロキシを設定できます。可視ブラウザのログイン引き継ぎには `adl_handoff` を使います。個別承認モードでは、同じ origin のサイト処理・フォーム通信を最大 120 秒許す専用の承認を受け、自動操作を停止します。この間は人間のクリック前にもサイトが送信・変更・削除を行えます。手動操作後に再開して観測し直してください。再開や期限終了でも送信済みの処理は取り消せません。
 
-同梱 Node は `--use-system-ca` で起動します。プロキシ利用時も接続先の DNS/IP 検査を維持するため、プロキシ側でしか名前解決できないホストは利用できません。初回の DOM API 検証に通らない文書は、分離した読み取り専用の互換経路で取得します。既に観測した同じ文書の後発改変は `untrusted_dom_api` で停止します。詳しくは[対応環境と既知の制限](release-docs/KNOWN_ISSUES.md)を確認してください。
+プロキシ経由の接続には、ネットワークの許可設定が適用されます。[対応環境と既知の制限](release-docs/KNOWN_ISSUES.md)を確認してください。
 
 `adl_observe` は既定値（`enabled: true` や空の値など）を省いた JSON を返し、`format: "lines"` で行形式も返せます。既定の JSON・差分・scope・cursor も利用できます。`scope` はページ内検索で、`text:"v1.0: fixed"` のような引用、`role:` / `name:` / `id:` の指定ができます（詳しくは [操作設定](release-docs/OPERATIONS.md)）。リンクは `href` を、代替テキスト付きの画像・canvas は `img` として返し、隠し本文は除外し、除外があった要素に `hidden_text: true` を付けます。既定の観測は本文へ進む `landmarks` を返し、DOM は最大 64 階層まで取得します。`adl_act` の座標クリックは、最新の保持画像から `point: {frame_id,x,y}` を指定します。画像取得元の CSS ピクセルを使い、位置や対象が変わった場合は再取得が必要です。
 
@@ -87,40 +87,121 @@ OS・アプリ・表示構成によって利用できる操作は異なります
 
 select は `options_total` と `options_truncation` で総数と省略理由を返します。`response_budget` は予算を増やすと回復し、`source_limit` は初回100件の取得上限です。`adl_observe` の `options: {element_id, query, offset, limit}` で候補を検索・ページ取得できます。`byte_budget` は UTF-8 JSON の厳密なバイト上限です。互換の `token_budget` はその4分の1の推定値で、実トークン上限ではありません。両方を同時には指定できません。
 
-## ソースから試す
+## Rust 版 MCP サーバーをソースから試す
 
-このリポジトリを clone し、そのフォルダーで以下を実行します。Node.js 24 以上が必要です。VSIX や文書 ZIP にはデモのソースを同梱していません。
+Rust と Cargo で、VS Code を経由せずに起動できる MCP サーバーをビルドできます。
 
 ```sh
-npm ci
-npx playwright install chromium
-npm run build
+cargo build --locked --release --manifest-path native/agentdesklink/Cargo.toml
 ```
+
+MCP ホストの `command` に `native/agentdesklink/target/release/agentdesklink` の絶対パスを設定します。Windows の実行ファイル名は `agentdesklink.exe` です。ブラウザーを使う場合は、Chromium 系ブラウザーを用意し、`args` に `--config` と設定 JSON の絶対パスを指定してください。たとえば公開サイトを読み取り専用で開く設定は `{"browserOrigins":["https://example.com"],"browserJavaScript":true}` です。
+
+`adl_open` で許可済みサイトを開き、`adl_observe` に `view: "semantic"` を指定すると、表示中のリンクやフォーム要素の ID を取得できます。`next_cursor` が返った場合は、同じ `session_id` で `cursor` に渡すと、観測時点の次ページを取得できます。`follow_link` が利用できるリンクは、`adl_act` に `action: "follow_link"`、`element_id`、`expected_revision` を指定して同じオリジン内で開けます。`view` の省略時は本文テキストを返します。
+
+対象を絞るには、`scope` に `role:button, text:"検索"` や `within:要素ID` を指定します。ブラウザーのセマンティック観測には `depth` も指定できます。`since_revision` は保持中の観測との差分を返し、文書が入れ替わった場合は `reset: true` と全量を返します。本文や要素名の続きは、公開済みの ID と `text: {element_id, offset, length}` で取得できます。オフセットは取得済みのマスク済み本文に対する UTF-16 単位です。
+
+セマンティック表示の `locator` に `{"by":"role","role":"button","name":"更新"}` または `{"by":"label","label":"メモ"}` を指定すると、表示中の対象を一件に絞り込みます。空白を正規化した上で、大文字・小文字を区別して完全一致します。名前には、対応する可視テキスト、HTML のラベル、`aria-label`、単一の可視テキスト領域を指す `aria-labelledby` を利用できます。複数一致や取得上限に達した場合はエラーを返します。
+
+入力欄のプレースホルダーは `{"by":"placeholder","placeholder":"メモを入力"}` で検索できます。`data-testid` 属性を持つ可視要素は `{"by":"test_id","test_id":"memo-input"}` で検索でき、属性値を大文字・小文字や空白を含めて照合します。
+
+単独起動の設定 JSON に `"browserJavaScript": true` と `"allowBrowserDomActions": true` を指定すると、観測済みの可視ボタン（`type="button"`）のクリックと、編集可能なテキスト入力欄への入力が有効になります。操作には DOM の `click` と `input` イベントを使います。`adl_act` に `action: "click"` または `"fill"`、`element_id`、`expected_revision` を指定します。入力時は `value` を渡します。操作を試行した時点から、そのセッションのページが発行するリソース通信を遮断します。フォーム送信には専用の準備とコミットが必要です。
+
+`"allowBrowserTrustedClick": true` を追加すると、明示許可した数値のループバック HTTP オリジンで、同じ `click` 操作が Chromium の信頼済みポインター入力を使います。このモードでは、クリップボード、ファイル選択ダイアログ、`document.open()` などによる文書の書き直しを制限します。入力開始後に対象が変わった場合は `E_ACTION_UNCERTAIN` を返します。
+
+同じ設定で、可視ボタンと同一オリジンのリンクへの `hover`、すでにフォーカスされている入力欄への `press` を使えます。`press` の `value` には `ArrowLeft`、`ArrowRight`、`ArrowUp`、`ArrowDown`、`Home`、`End`、`PageUp`、`PageDown`、`Escape` のいずれかを指定します。
+
+`browserHeadless: false` を設定すると、専用プロファイルで Chromium のウィンドウを開きます。信頼済みポインター・キー入力と HTML5 ドラッグにはヘッドレス起動が必要です。
+
+可視ブラウザーを都度承認モードで管理している場合は、`adl_handoff` の `pause` で手動操作の承認を要求できます。ローカルで承認した後に同じ `pause` を呼ぶと、最大 120 秒間、対象の同一オリジンに限って通信が許可されます。その間は MCP の自動操作が停止し、サイトのスクリプトからも通信が発生し得ます。`resume` で許可を取り消し、新しいリビジョンを観測してから操作を再開します。
+
+`browserProxyServer` には認証情報を含まない HTTP(S) のオリジンを指定できます。HTTP は検査済みの宛先 IP に固定します。`browserProxyConnectByHostname` は HTTPS の CONNECT に適用し、サイトの TLS 証明書を検証します。
+
+`allowBrowserDomActions` を有効にしたセマンティック表示では、チェック可能な要素に `check` と `checked`、単一選択欄に `select` と許可された候補を表示します。`adl_act` の `check` では `checked`、`select` では表示された候補の値かラベルを `value` に指定します。許可・拒否する操作ラベルは、単独起動の設定で `consequentialAllowLabels` と `consequentialDenyLabels` に設定できます。
+
+`"allowBrowserHtml5Drag": true` を追加すると、明示許可した数値のループバック HTTP オリジンで Chromium の HTML5 ドラッグが有効になります。`div` などの可視領域を使い、ドラッグ元に `draggable="true"`、移動先に `data-adl-drop-target` を付けます。`adl_observe` のセマンティック表示で `drag` 操作と `drop_target` が示された要素を選び、`adl_act` に `action: "drag"`、`source_element_id`、`target_element_id`、`expected_revision` を指定します。
+
+許可済みサイトのうち画像取得を認めるオリジンを、単独起動の設定 JSON の `browserVisualOrigins` に指定します。`adl_capture` は画面に表示されている範囲を CSS ピクセル座標で返します。パスワード欄、保護指定の領域、検出した秘密情報をマスクし、撮影中にページや表示の状態が変わった場合はエラーを返します。
+
+`browserMaskSelectors` に `[{"origin":"https://example.com","selectors":[".private"]}]` の形式で、撮影可能なオリジンごとの追加マスクを設定できます。要素の構造や属性で指定します。
+
+単独起動時に `desktop.visual.enabled` を有効にすると、Windows と macOS の許可済みウィンドウで `adl_capture` と `adl_record` を使用できます。`desktop` にはヘルパーと対象アプリの絶対パスを `helper` と `applicationPath` に、アプリ ID を `applicationId` に設定します。macOS では `desktop.visual.allowUnredacted` による許可も必要です。`maskRegions` にウィンドウ画像のピクセル座標で塗りつぶす矩形を指定できます。Windows の専用デスクトップで起動したアプリはキャプチャ対象外です。
+
+単独起動で物理入力を使うには、`desktop.operationMode` を `standard`、`desktop.interactive.enabled` を `true` に設定し、`desktop.controlsPath` に信頼済み操作定義ファイルの絶対パスを指定します。対象を `interactive_desktop` モードで開き、最新の画像の `frame_id` とリビジョンを `adl_prepare_input` に渡します。`adl_commit_input` は発行された確認 ID を一度だけ受け付けます。`adl_gesture` を使う場合は、`desktop.interactive.surfaces` に許可する領域と操作の種類を設定します。
+
+`adl_record` は時刻付きの PNG を 2〜16 枚返します。取得間隔は 50〜2,000 ミリ秒で、予定の開始時刻間の合計は最大 6 秒です。`adl_capture` に同じセッションの `frame_id` と `region` を指定すると、保存済みの画像から切り出せます。
+
+### Rust のパッケージャーでプラットフォーム別 VSIX を作成する
+
+リポジトリのルートから実行します。`build-extension` は VS Code のホストコードを Rust のコンパイラーでビルドします。`build-component` は実行中の OS と CPU に対応する MCP サーバーとデスクトップヘルパーをビルドし、VSIX に同梱します。次は Linux x64 の例です。
+
+```sh
+cargo run --locked --manifest-path scripts/native-vsix/Cargo.toml -- build-extension --project .
+cargo run --locked --manifest-path scripts/native-vsix/Cargo.toml -- build-component --project . --target linux-x64 --output agentdesklink-linux-x64-native.vsix
+```
+
+Windows x64 は `win32-x64`、Apple silicon Mac は `darwin-arm64` を指定します。既存の VSIX は上書きせず、新しい出力名を指定します。Windows では MSVC、macOS では Xcode Command Line Tools を使用します。CMake と Swift は不要です。`artifacts/` に実行 OS 用の VSIX を作るだけなら、`cargo adl-package` 1 つで足ります。
+
+ホストとプロジェクトのバージョンに対応する `artifacts/` 内のコンポーネントは、`cargo run --locked --manifest-path scripts/native-vsix/Cargo.toml -- verify --project . --require-desktop-helper` で検証できます。
+
+開発用の `runtime/` は `cargo adl-prepare-runtime` で準備できます。Rust サーバーとヘルパーを組み立て、完成後に管理対象のランタイムを入れ替えます。開発中は `cargo run --locked --manifest-path native/agentdesklink/Cargo.toml -- --config "path to config.json"` で Rust サーバーを起動できます。実際の MCP ホストにはビルド済み実行ファイルを指定してください。
+
+## 旧形式の設定ファイルを使う
+
+従来形式の設定ファイルは Rust サーバーの `--config` で読み込めます。旧形式を明示する場合は `--compat-config` も使えます。`operationMode` を省略したときは、`controls` で現在のページのセレクターに一意に一致するボタンの `click` と、対応する入力欄の `fill`、`check`、`select` を許可できます。同一オリジンのリンクへの移動には `follow_link` も使えます。画面取得の許可とマスクは、同じオリジンでも設定したブラウザー対象ごとに適用します。デスクトップでは、読み取り専用モード以外で `controlsPath` の許可リストを使えます。`auditPath` はセッションの開始、画像の取得、操作の開始・完了、アプリケーションの状態取得・起動・終了を JSON Lines 形式で記録します。対応外の設定は起動時に拒否します。
+
+```sh
+cargo run --locked --manifest-path native/agentdesklink/Cargo.toml -- --config path/to/config.json
+```
+
+画面取得のポリシーはセッションを開いた対象にひも付き、同一オリジン内の移動でもその対象の設定を使います。`controls` で許可したリンクの `click` は DOM の合成クリックを発火し、ページの `preventDefault` を尊重します。`controls` の `hover` と `press` は、ヘッドレス Chromium と数値ループバック HTTP の対象を指定した場合に使えます。フォーカス済みの入力欄では、上記9種類のキーを指定できます。
+
+旧設定の `startupTimeoutMs` はセッションを開く操作、`actionTimeoutMs` は対応する同期ツール呼び出しの上限です。どちらも100から120000ミリ秒の範囲で指定できます。各ネイティブ操作固有の上限も適用されます。
+
+型検査は Rust のランチャーから実行できます。`--reference` を付けると、同じプロジェクト設定を公式のネイティブ TypeScript コンパイラーでも検査します。どちらも Node.js のインストールは不要です。
+
+```sh
+cargo run --locked --manifest-path scripts/typecheck/Cargo.toml -- --project . --reference
+```
+
+製品のサーバーも VS Code 拡張の処理も Rust 製です（`native/agentdesklink`。拡張の処理は `agentdesklink --host-extension` のサイドカー）。開発・ビルド・整形・回帰テストのどれにも Node.js と npm は要りません。VS Code が読み込む薄いシム（`src/extension/shim.cts`）と Webview の汎用スクリプト（`media/settings.js`）だけが JavaScript で、VS Code 自身が実行します。
+
+このリポジトリを clone し、そのフォルダーで以下を実行します。Rust 1.89 以上が必要です。Windows では MSVC C++ ビルドツール、macOS では Xcode Command Line Tools も使用します。主なコマンドは、リポジトリ直下の `.cargo/config.toml` に `cargo adl-*` の別名として定義してあります（別名の後ろの引数はそのまま渡ります）。
+
+```sh
+# 回帰テスト（全 Rust クレート、シムの型検査、整形の検査）。--chromium でブラウザーを使うテストも実行し、
+# --deny-node で node・npm・npx を呼ぶものやそれを要するファイルがあれば失敗にする
+cargo adl-test --chromium /path/to/chrome --deny-node
+# 整形の検査と整形（Biome。固定版を取得して SHA-256 を検証）
+cargo adl-fmt-check
+cargo adl-fmt
+# 拡張のビルドと実行 OS 用 VSIX の作成（artifacts/ に出力）、その検証
+cargo adl-package
+cargo adl-verify
+```
+
+公開サイトの受入テストは `cargo adl-test --chromium /path/to/chrome --live` で実行します（ネットワークが必要）。VS Code 実機のハーネスは、作成した VSIX を `--vscode-archive` に渡すと試験ランナーが実行します（`cargo adl-test --vscode-archive <VSIX>`）。単独では、VSIX を `ADL_VSIX_SMOKE_ARCHIVE` に指定して `cargo test --manifest-path scripts/native-vsix/Cargo.toml --test vscode_host -- --ignored` で実行します。Windows では VS Code を別のデスクトップで動かすので、画面には現れず、フォーカスも奪いません。既定はパネルの表示まで確かめる `full` で、`ADL_VSCODE_HOST_LEVEL=wire` で通信の確認だけに絞れます。
 
 別のターミナルでローカルデモを起動します。
 
 ```sh
-node examples/demo-server.mjs
+cargo run --locked --manifest-path scripts/acceptance/Cargo.toml -- demo-server
 ```
 
-MCP ホストから、デモ用ポリシーを指定してサーバーを起動します。パスは実際の絶対パスへ置き換えてください。ホストによって設定ファイルの形式は異なります。
+MCP ホストから、デモ用ポリシーを指定してサーバーを起動します。パスは実際の絶対パスへ置き換えてください。ホストによって設定ファイルの形式は異なります。実行ファイルは `cargo build --locked --release --manifest-path native/agentdesklink/Cargo.toml` で作ります。
 
 ```json
 {
   "mcpServers": {
     "agentdesklink": {
-      "command": "node",
-      "args": [
-        "/absolute/path/AgentDeskLink/dist/src/server.js",
-        "--config",
-        "/absolute/path/AgentDeskLink/config/demo.json"
-      ]
+      "command": "/absolute/path/AgentDeskLink/native/agentdesklink/target/release/agentdesklink",
+      "args": ["--config", "/absolute/path/AgentDeskLink/config/demo.json"]
     }
   }
 }
 ```
 
-サーバーは stdio 接続です。デスクトップをソースから利用する場合は OS 用 helper のビルドと設定も必要です。Linux の helper は Python スクリプト（`native/linux-atspi/adl-linux-atspi-helper.py`）なのでビルドは不要で、`python3-gi`・`gir1.2-atspi-2.0`・`at-spi2-core` を OS に導入します。
+サーバーは stdio 接続です。ソースからのビルドには Rust と Cargo が必要です。デスクトップを利用する場合は OS 用 helper もビルドします。Linux では `at-spi2-core` を導入し、`cargo build --locked --release --manifest-path native/linux-atspi-rs/Cargo.toml` を実行します。
 
 CLI の相対 `auditPath` はポリシー JSON のあるディレクトリから解決します。書き込めない場合は、接続前に標準エラーへ原因コードを出して停止します。
 

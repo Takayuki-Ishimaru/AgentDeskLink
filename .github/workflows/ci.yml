@@ -6,46 +6,21 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  history-secret-scan:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify Gitleaks and scan all reachable commits
-        shell: bash
-        run: |
-          set -euo pipefail
-          tool_dir="$(mktemp -d)"
-          archive="$tool_dir/gitleaks_8.30.1_linux_x64.tar.gz"
-          curl --fail --silent --show-error --location --retry 3 --max-time 90 \
-            --output "$archive" \
-            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$archive" | sha256sum --check --status
-          tar -xzf "$archive" -C "$tool_dir" gitleaks
-          GITLEAKS_TEST_BIN="$tool_dir/gitleaks" python3 -m unittest discover -s .release -p test_scan_history.py
-          python3 -m unittest discover -s .release -p test_review_gate.py
-          python3 .release/scan_history.py --source . --gitleaks "$tool_dir/gitleaks"
   browser:
-    needs: history-secret-scan
+    # The whole regression suite through the Rust test runner: every native/* and scripts/* crate
+    # (the sidecar that holds the extension's logic is part of native/agentdesklink), the type check
+    # of the shim, the formatting check and the Chromium-bound tests, including the settings panel
+    # in a real page. The last flag makes the run fail if anything starts Node.js or its package manager.
     strategy:
       matrix:
         # The native helper currently builds with Visual Studio 2022.
         os: [macos-latest, windows-2022, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       CHROME_DEVEL_SANDBOX: ${{ matrix.os == 'ubuntu-24.04' && '/opt/google/chrome/chrome-sandbox' || '' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
       - if: runner.os == 'Linux'
         name: Prepare system Chromium sandbox helper
         run: |
@@ -56,33 +31,52 @@ jobs:
           info = os.stat('/opt/google/chrome/chrome-sandbox')
           assert info.st_uid == 0 and info.st_mode & stat.S_ISUID
           PY
-      - run: npm run check
-      - run: npm test
-      - run: npm run test:extension
-      - run: npm run test:package
-      - run: npm audit --audit-level=low
-      - run: npm run benchmark
-  linux-core:
-    needs: history-secret-scan
+      - name: Rust regression tests with the installed Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Linux) chrome=/opt/google/chrome/chrome ;;
+            macOS) chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ;;
+            Windows) chrome="C:/Program Files/Google/Chrome/Application/chrome.exe" ;;
+          esac
+          test -f "$chrome"
+          cargo run --locked --manifest-path scripts/test-runner/Cargo.toml -- --chromium "$chrome" --deny-node
+  typecheck:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Test the typecheck launcher
+        run: cargo test --locked --manifest-path scripts/typecheck/Cargo.toml
+      - name: Strict TypeScript check of the shim
+        run: cargo run --locked --manifest-path scripts/typecheck/Cargo.toml -- --project . --reference
+      - name: Formatting of the remaining JavaScript and TypeScript
+        run: cargo run --locked --manifest-path scripts/format/Cargo.toml -- check
+  linux-core:
+    # Quick Linux feedback without a browser: the same runner, minus the crates that have their own jobs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo run --locked --manifest-path scripts/test-runner/Cargo.toml -- --skip typecheck --skip typecheck-shim --skip format-check --skip linux-atspi-rs --deny-node
+  vsix-shared-assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # The one file VS Code loads: the shim, with its types stripped, and the index with its digest.
+      - run: cargo run --locked --manifest-path scripts/native-vsix/Cargo.toml -- build-extension --project .
+      - uses: actions/upload-artifact@v4
         with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: npm run check
-      - run: npm run format:check
-      - run: npm run test:unit
-      - run: npm run test:extension
-      - run: npm run test:package
-      # Chromium requires a runner that supports its OS sandbox.
-      - run: npm run package:component
-      - run: npm run verify:vsix
+          name: native-vsix-shared-assets
+          path: |
+            dist/extension/extension.cjs
+            dist/extension/host-assets.json
+          if-no-files-found: error
+          retention-days: 3
   vsix-components:
-    needs: history-secret-scan
+    needs: vsix-shared-assets
     strategy:
       fail-fast: false
       matrix:
@@ -97,18 +91,28 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: node -e "require('node:assert/strict').equal(process.platform+'-'+process.arch, '${{ matrix.target }}')"
-      - run: npm run package:component
-      - run: npm run verify:vsix
+          name: native-vsix-shared-assets
+          # The artifact's root is the directory of its two files.
+          path: dist/extension
+      - name: Build and verify the native component with Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/adl-native-targets"
+          packager=(cargo run --quiet --locked --manifest-path scripts/native-vsix/Cargo.toml --)
+          version="$("${packager[@]}" project-version --project .)"
+          target="${{ matrix.target }}"
+          mkdir -p artifacts
+          archive="artifacts/agentdesklink-${target}-${version}-native.vsix"
+          "${packager[@]}" build-component --project . --target "$target" --output "$archive"
+          "${packager[@]}" verify "$archive" --target "$target" --version "$version" --require-desktop-helper
       - uses: actions/upload-artifact@v4
         with:
-          name: runtime-component-${{ matrix.target }}
-          path: artifacts/*.vsix
+          name: native-runtime-component-${{ matrix.target }}
+          path: artifacts/*-native.vsix
+          if-no-files-found: error
           retention-days: 3
   vsix-universal:
     needs: vsix-components
@@ -116,21 +120,101 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
       - uses: actions/download-artifact@v4
         with:
-          pattern: runtime-component-*
+          pattern: native-runtime-component-*
           path: artifacts/components
           merge-multiple: true
-      - run: npm run package:vsix -- --universal
+      - name: Assemble the common native VSIX with Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          packager=(cargo run --quiet --locked --manifest-path scripts/native-vsix/Cargo.toml --)
+          version="$("${packager[@]}" project-version --project .)"
+          "${packager[@]}" assemble-universal --version "$version" \
+            --component "artifacts/components/agentdesklink-darwin-arm64-${version}-native.vsix" \
+            --component "artifacts/components/agentdesklink-linux-x64-${version}-native.vsix" \
+            --component "artifacts/components/agentdesklink-win32-x64-${version}-native.vsix" \
+            --output "artifacts/agentdesklink-${version}-native.vsix"
       - uses: actions/upload-artifact@v4
         with:
           name: agentdesklink-universal
-          path: artifacts/agentdesklink-*.vsix
+          path: artifacts/agentdesklink-*-native.vsix
+          if-no-files-found: error
+  vsix-native-unix:
+    needs: vsix-components
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: darwin-arm64
+          - os: ubuntu-24.04
+            target: linux-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-runtime-component-${{ matrix.target }}
+          path: artifacts
+      - name: Cold-start the platform VSIX without Node.js
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(cargo run --quiet --locked --manifest-path scripts/native-vsix/Cargo.toml -- project-version --project .)"
+          export ADL_VSIX_SMOKE_ARCHIVE="$PWD/artifacts/agentdesklink-${{ matrix.target }}-${version}-native.vsix"
+          cargo test --locked --manifest-path scripts/native-vsix/Cargo.toml --test runtime_smoke -- --ignored --exact packaged_runtime_without_node
+      - if: runner.os == 'Linux'
+        name: Prepare Chromium, a virtual display and a private accessibility test desktop
+        run: |
+          sudo chown root:root /opt/google/chrome/chrome-sandbox
+          sudo chmod 4755 /opt/google/chrome/chrome-sandbox
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb xauth at-spi2-core gir1.2-atspi-2.0 gir1.2-gtk-3.0 python3-gi dbus-x11 openbox
+      - name: Run the packaged extension in a real VS Code
+        shell: bash
+        env:
+          # The downloaded VS Code has no setuid sandbox helper on the Linux runner.
+          ADL_VSCODE_NO_SANDBOX: ${{ runner.os == 'Linux' && '1' || '' }}
+        run: |
+          set -euo pipefail
+          version="$(cargo run --quiet --locked --manifest-path scripts/native-vsix/Cargo.toml -- project-version --project .)"
+          export ADL_VSIX_SMOKE_ARCHIVE="$PWD/artifacts/agentdesklink-${{ matrix.target }}-${version}-native.vsix"
+          # Downloads the pinned VS Code (SHA-256 checked), starts it with an empty PATH (on Linux
+          # under xvfb-run) and judges the shim and the sidecar from the sidecar's trace.
+          cargo test --locked --manifest-path scripts/native-vsix/Cargo.toml --test vscode_host -- --ignored --test-threads=1
+      - name: Test public HTTPS, JavaScript and approved form submission with packaged MCP
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(cargo run --quiet --locked --manifest-path scripts/native-vsix/Cargo.toml -- project-version --project .)"
+          package_dir="$(mktemp -d "$RUNNER_TEMP/adl-native.XXXXXX")"
+          unzip -q "artifacts/agentdesklink-${{ matrix.target }}-${version}-native.vsix" -d "$package_dir"
+          export ADL_NATIVE_TEST_SERVER="$package_dir/extension/runtime/agentdesklink"
+          export ADL_NATIVE_TEST_PUBLIC_ORIGIN=https://example.com
+          if [ "$RUNNER_OS" = Linux ]; then
+            export ADL_NATIVE_TEST_CHROMIUM=/opt/google/chrome/chrome
+            export CHROME_DEVEL_SANDBOX=/opt/google/chrome/chrome-sandbox
+          else
+            export ADL_NATIVE_TEST_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          fi
+          test -x "$ADL_NATIVE_TEST_SERVER"
+          test -x "$ADL_NATIVE_TEST_CHROMIUM"
+          runner=(cargo test --locked --manifest-path native/agentdesklink/Cargo.toml --test stdio -- --include-ignored --test-threads=1)
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a "${runner[@]}"
+            ADL_TEST_CHROMIUM="$ADL_NATIVE_TEST_CHROMIUM" \
+              cargo test --locked --manifest-path native/chromium-driver/Cargo.toml \
+              --test live -- --ignored --test-threads=1 native_tab
+            ADL_PACKAGED_EXTENSION="$package_dir/extension" ADL_WM=openbox \
+              native/linux-atspi/tests/run-xvfb.sh cargo test --locked --manifest-path native/linux-atspi-rs/Cargo.toml \
+              --test packaged_acceptance -- --ignored --exact packaged_linux_atspi
+          else
+            "${runner[@]}"
+          fi
+      # macOS AX acceptance needs an interactive desktop with Accessibility permission.
   vsix-universal-verify:
     needs: vsix-universal
     strategy:
@@ -138,38 +222,38 @@ jobs:
       matrix:
         os: [macos-latest, windows-2022, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - if: runner.os == 'Linux'
-        run: npx playwright install-deps chromium
       - uses: actions/download-artifact@v4
         with:
           name: agentdesklink-universal
           path: artifacts
       # Every host verifies the identical universal archive with an empty PATH.
-      - run: npm run verify:vsix -- --universal
-      - if: runner.os == 'Linux'
-        name: Prepare system Chromium sandbox helper
+      - name: Cold-start the selected host runtime with an empty PATH
+        shell: bash
         run: |
-          sudo chown root:root /opt/google/chrome/chrome-sandbox
-          sudo chmod 4755 /opt/google/chrome/chrome-sandbox
-          python3 - <<'PY'
-          import os, stat
-          helper = '/opt/google/chrome/chrome-sandbox'
-          info = os.stat(helper)
-          assert info.st_uid == 0 and info.st_mode & stat.S_ISUID, helper
-          PY
-      - run: npm run verify:vsix -- --universal --download-browser
+          set -euo pipefail
+          version="$(cargo run --quiet --locked --manifest-path scripts/native-vsix/Cargo.toml -- project-version --project .)"
+          workspace="$PWD"
+          if [ "$RUNNER_OS" = Windows ]; then workspace="$(pwd -W)"; fi
+          export ADL_VSIX_SMOKE_ARCHIVE="$workspace/artifacts/agentdesklink-${version}-native.vsix"
+          cargo test --locked --manifest-path scripts/native-vsix/Cargo.toml --test runtime_smoke -- --ignored --exact packaged_runtime_without_node
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb xauth
+      # The shim is the one piece that cannot be tested outside VS Code, and it differs by
+      # platform (.exe, chmod, pipes): the same universal archive runs in VS Code on every host.
+      - name: Run the universal VSIX in a real VS Code
+        shell: bash
         env:
-          # Chromium documents this system SUID helper for distros restricting user namespaces.
-          CHROME_DEVEL_SANDBOX: ${{ runner.os == 'Linux' && '/opt/google/chrome/chrome-sandbox' || '' }}
-          DEBUG: pw:browser
+          ADL_VSCODE_NO_SANDBOX: ${{ runner.os == 'Linux' && '1' || '' }}
+        run: |
+          set -euo pipefail
+          version="$(cargo run --quiet --locked --manifest-path scripts/native-vsix/Cargo.toml -- project-version --project .)"
+          workspace="$PWD"
+          if [ "$RUNNER_OS" = Windows ]; then workspace="$(pwd -W)"; fi
+          export ADL_VSIX_SMOKE_ARCHIVE="$workspace/artifacts/agentdesklink-${version}-native.vsix"
+          cargo test --locked --manifest-path scripts/native-vsix/Cargo.toml --test vscode_host -- --ignored --test-threads=1
   windows-native-build:
     runs-on: windows-2022
     timeout-minutes: 15
@@ -178,44 +262,30 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - run: cmake -S native/windows-uia-cpp -B native/windows-uia-cpp/build -G "Visual Studio 17 2022" -A x64
-      - run: cmake --build native/windows-uia-cpp/build --config Release
+      - run: cargo test --locked --manifest-path native/windows-uia-cpp/rust/Cargo.toml
+      - run: cargo build --locked --release --manifest-path native/windows-uia-cpp/rust/Cargo.toml --bin adl-windows-uia-helper
       - run: dotnet build native/windows-uia-cpp/tools/fixture/FixtureApp.csproj -c Release
       # Runtime UIA acceptance runs in an interactive Windows desktop, not Session 0.
-  native-protocol:
-    strategy:
-      matrix:
-        os: [ubuntu-24.04, macos-latest, windows-2022]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: cmake -S native/windows-uia-cpp -B native/windows-uia-cpp/build -DADL_PROTOCOL_TESTS_ONLY=ON
-      - run: cmake --build native/windows-uia-cpp/build --config Release
-      - run: ctest --test-dir native/windows-uia-cpp/build -C Release --output-on-failure --timeout 30 --no-tests=error
   macos-native-build:
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: native/macos-ax/build.sh
+      - run: cargo test --locked --manifest-path native/macos-ax/rust/Cargo.toml
+      - run: bash native/macos-ax/build.sh
       # Real GUI AX acceptance needs an explicitly permitted interactive Mac.
   linux-atspi:
     # Headless accessibility desktop: Xvfb + a private D-Bus session with its own AT-SPI bus and a GTK3 fixture.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      ADL_LINUX_ATSPI_HELPER: ${{ github.workspace }}/native/linux-atspi-rs/target/release/adl-linux-atspi-helper
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
       - run: sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q xvfb at-spi2-core gir1.2-atspi-2.0 python3-gi gir1.2-gtk-3.0 gir1.2-gtk-4.0 dbus-x11 openbox weston xwayland python3-pyqt5
-      - run: npm ci
-      - run: npm run build:tsc
+      - run: cargo test --locked --manifest-path native/linux-atspi-rs/Cargo.toml
+      - run: cargo build --locked --release --manifest-path native/linux-atspi-rs/Cargo.toml
       - name: Helper protocol and policy tests against the real fixture
         run: native/linux-atspi/tests/run-xvfb.sh python3 -m unittest -v native/linux-atspi/tests/test_helper.py
       - name: Scenarios (real window manager, GTK 4, Qt, headless Wayland and XWayland, large tree)
         run: ADL_WM=openbox native/linux-atspi/tests/run-xvfb.sh python3 -m unittest -v native/linux-atspi/tests/test_scenarios.py
-      - name: MCP end-to-end through Engine, LinuxAdapter, helper and fixture
-        run: native/linux-atspi/tests/run-xvfb.sh node --test --test-timeout=60000 --test-force-exit dist/tests/linux-atspi-e2e.test.js

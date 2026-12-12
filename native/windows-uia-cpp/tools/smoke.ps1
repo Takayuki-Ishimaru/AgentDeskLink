@@ -20,9 +20,7 @@ function Step([string]$name, [bool]$ok, [string]$detail) {
 }
 
 Write-Host "== build helper =="
-& cmake -S $root -B $BuildDir -DCMAKE_BUILD_TYPE=Release
-if ($LASTEXITCODE -ne 0) { throw "helper configure failed" }
-& cmake --build $BuildDir --config Release
+& cargo build --locked --release --manifest-path (Join-Path $root "rust/Cargo.toml") --target-dir $BuildDir
 if ($LASTEXITCODE -ne 0) { throw "helper build failed" }
 Step "helper builds" (Test-Path $helper) "no $helper"
 

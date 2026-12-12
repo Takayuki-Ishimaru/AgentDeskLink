@@ -11,9 +11,11 @@ runtime.staging-*/
 runtime.previous-*/
 *.log
 **/bin/
+!**/src/bin/
 **/obj/
 **/build/
 .DS_Store
 **/build-*/
+**/target/
 __pycache__/
 *.pyc

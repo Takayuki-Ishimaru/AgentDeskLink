@@ -1,6 +1,8 @@
 # Windows native UI Automation helper
 
-This package builds a Windows-only C++17 console helper for AgentDeskLink. It uses one `IUIAutomation2` COM client on an MTA thread and verifies `AutoSetFocus == FALSE` before serving requests. It uses UIA patterns only; it never calls `SetFocus`, sends physical keys or mouse input, uses the clipboard, or activates a foreground window.
+This package builds a Windows-only console helper for AgentDeskLink as a pure Rust executable (`adl-windows-uia-helper`, crate `rust/`). The Rust library handles JSONL transport, cancellation, request classification, exact target reconciliation, executable identity, top-level window enumeration and metadata, window destruction notifications, private desktop worker startup and managed application lifecycle, low-level mouse and keyboard hooks, input ownership records and receipts, guarded `SendInput` dispatch and recovery, snapshot fingerprints and public text projection, Windows Graphics Capture, redaction, and WIC PNG encoding. Rust owns the UIA tree traversal, element lookup and comparison, native property reads and focus sampling. It creates the main `IUIAutomation2` client on the helper's MTA thread, verifies `AutoSetFocus == FALSE`, and maintains a separate read-only client on the human input desktop when isolation is enabled. Rust dispatches background semantic UIA patterns after live target validation, leaving the foreground, keyboard, pointer and clipboard alone.
+
+Rust owns the broker's live target and session registries. Each native binding retains its own process handle and UIA root reference, and a shared retirement marker follows the exact window generation through discovery, session validation, and capture. The same crate projects JSON requests and responses (`protocol.rs`, with a small built-in JSON reader/writer in `json.rs` and no third-party dependency) and applies the existing semantic and interactive input policy (`uia_backend.rs`, `uia_interactive.rs`).
 
 The helper is bound at launch to one configured application ID and exact full executable path. The optional trusted controls JSON maps exact UIA `AutomationId` strings to approved action names. The sample grants only the fixture operations:
 
@@ -16,12 +18,15 @@ The helper is bound at launch to one configured application ID and exact full ex
 
 Each policy entry must name one supported UIA role as well as its allowed actions. The role is checked both in the snapshot and again during the bounded live-tree match before dispatch.
 
-Build with Visual Studio 2022 Build Tools, the Windows SDK, CMake 3.24 or newer, and .NET 8 for the fixture. CMake fetches nlohmann/json at the pinned 3.12.0 release commit `55f93686c01528224f448c19128836e7df245f72`. The build requires no ATL component.
+Build with Rust 1.70 or newer for the MSVC target (Visual Studio 2022 Build Tools with the Windows SDK provide the linker) and .NET 8 for the fixture. Install the Rust standard library for the target, such as `rustup target add aarch64-pc-windows-msvc` for an ARM64 cross-build. The crate has no external dependencies and needs no CMake, ATL or network access. A plain `cargo build` links the Microsoft Visual C++ runtime dynamically; the release packaging in `scripts/native-vsix` builds with `-C target-feature=+crt-static`, so the shipped helper (and server) import no `VCRUNTIME140.dll`.
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release
+cargo build --locked --release --manifest-path rust/Cargo.toml
+# rust/target/release/adl-windows-uia-helper.exe
+cargo test --locked --manifest-path rust/Cargo.toml
 ```
+
+`tools/differential.ps1 -Reference <old exe> -Candidate <new exe>` replays identical JSONL sequences (malformed, oversized, unknown-field and wrong-tier requests included) against the fixture for two helper builds and compares the normalized responses.
 
 Each stdin line is a JSON object no larger than 64 KiB. Each response is one JSON object on stdout, also bounded to 64 KiB. Diagnostics never include executable paths, UIA runtime IDs, pointers, or stack traces. The supported operations are `discover`, `open`, `snapshot`, `act`, and `close`; unknown fields and operations fail closed. `request_id` must be a non-empty string. Discovery returns a bounded `targets` array with one opaque `target_id` per exact window; open requires that ID and `mode: "background_semantic"`. `strict_isolated` returns `E_INTERFERENCE_RISK`. A successful open returns an opaque `session_id`.
 
@@ -89,7 +94,7 @@ MCP test from a logged-in Windows session after building TypeScript:
 
 ```powershell
 ./native/windows-uia-cpp/tools/lifecycle-smoke.ps1 `
-  -HelperExe C:/AgentDeskLink/native-build/Release/adl-windows-uia-helper.exe
+  -HelperExe C:/AgentDeskLink/native-build/release/adl-windows-uia-helper.exe
 ```
 
 The test starts, edits, toggles, restores and closes Character Map through the
@@ -221,8 +226,8 @@ Reproduce physical input only in the included disposable fixture on an interacti
 # After compiling the native helper and tools/interactive-fixture into build/interactive-fixture:
 powershell -NoProfile -File tools/interactive-smoke.ps1 -BuildDir ./build -DotnetRoot <dotnet-sdk-dir>
 powershell -NoProfile -File tools/input-lifecycle-smoke.ps1 -BuildDir ./build -DotnetRoot <dotnet-sdk-dir>
-# Build the parent TypeScript project first; this exercises both MCP protocol forms.
-powershell -NoProfile -File tools/physical-mcp-smoke.ps1 -BuildDir ./build -NodeWorkspace ../.. -DotnetRoot <dotnet-sdk-dir>
+# MCP-level physical smoke against the Rust server, both protocol forms (ignored test; ADL_* variables are listed above the test).
+cargo test --locked --manifest-path ../agentdesklink/Cargo.toml --test desktop_acceptance -- --ignored --test-threads=1 windows::windows_physical_mcp_smoke
 ```
 
 The lifecycle fixture verifies an actual held native drag across EOF and forced helper death. The MCP fixture verifies PNG output, preparation crops, click, multi-batch Unicode replacement, drag and explicit wheel scrolling by application readback; its runner restores the original cursor and removes its own temporary JavaScript harness. These tests move the real desktop pointer and must run without concurrent user input.

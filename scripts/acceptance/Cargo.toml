@@ -1,0 +1,23 @@
+[package]
+name = "adl-acceptance"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+
+[workspace]
+
+[lib]
+name = "adl_acceptance"
+path = "src/lib.rs"
+
+[[bin]]
+name = "adl-acceptance"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"

@@ -2,21 +2,47 @@
 
 **日本語** | [English](INSTALL_en.md)
 
-対象バージョン: `0.1.12`（ベータ版）
+対象バージョン: `0.2.0`（ベータ版）
+
+## ネイティブ版
+
+`-native.vsix` は、Rust の `agentdesklink` 実行ファイルを MCP サーバーとして起動します。配布物に Node.js や Playwright SDK は含まれません。VS Code の設定画面は、VS Code 自体の拡張ホストで動きます。
+
+Chrome または Edge を使い、ヘッドレスで許可済みの公開 HTTP(S) サイトを開けます。VS Code の設定でサイトのオリジンを登録してください。JavaScript が別のオリジンからスクリプトやデータを読み込む場合は、リソース用の許可欄にそのオリジンも追加します。ローカルのテストページを使う場合は、`http://127.0.0.1:8080` のような HTTP オリジンを登録し、ループバックを許可してください。
+
+- 都度承認では、許可したサイトへのフォーム送信と、メインフレームのクリックから同期的に始まる同一オリジンへの POST・PUT・PATCH・DELETE を確認できます。承認画面で送信先と値の概要を確認し、リクエストを一度だけ送信します。タイマーなどから後で始まる書き込みは遮断します。同一オリジンの URL エンコード形式の HTML POST は `adl_forms` と `adl_prepare_form` からも指定できます。
+- デスクトップ操作は、同梱の Windows UI Automation、macOS Accessibility、Linux AT-SPI ヘルパーを使います。設定でアプリ ID と実行ファイルの絶対パスを指定します。対応するコントロールでのクリック、入力、チェック、選択、スクロールは `adl_prepare_desktop` から一操作ずつ承認します。
+- macOS では、アプリのバンドル ID と `.app/Contents/MacOS/` 内の実行ファイルを指定し、ヘルパーにアクセシビリティ権限を許可します。Linux では `at-spi2-core` が動作するデスクトップセッションで、AT-SPI に表示されるアプリケーション名と実行ファイルの絶対パスを指定します。
+- ブラウザーは専用の一時プロファイルを使います。普段のブラウザーのログイン状態は共有しません。
+
+VS Code を使わずに MCP クライアントから直接起動する場合は、`agentdesklink --config <設定ファイル>` を使用できます。設定ファイルで `browserOrigins` と `browserJavaScript` を指定します。`allowFormSubmission: true` は、確認 ID によるコミットをクライアントへ許可する設定です。VS Code の確認画面は表示されません。デスクトップを使うには `desktop` に `helper`、`applicationId`、`applicationPath` を指定します。`operationMode: "standard"` は、ヘルパーが通常操作と判断した変更を許可します。
+
+開発環境で VSIX を作る場合は、対象と同じ OS・アーキテクチャのリポジトリ直下で `cargo adl-package`（拡張の入口も作ります。Node.js と npm は不要）を実行し、`cargo adl-verify --require-desktop-helper` で確認します。MCP サーバーだけをビルドする場合は `cargo build --release --locked --manifest-path native/agentdesklink/Cargo.toml` を使います。
+
+単体で起動する場合は、MCP クライアントのコマンドに `agentdesklink` の絶対パスを指定し、引数に `--config` と設定ファイルのパスを渡します。設定例は次のとおりです。
+
+```json
+{
+  "allowLoopback": true,
+  "browserOrigins": ["http://127.0.0.1:8080"]
+}
+```
+
+標準のインストール先にブラウザーがない場合は、同じ設定ファイルに `browserExecutable` と Chromium 系ブラウザーの絶対パスを追加できます。
 
 ## 必要なもの
 
 - VS Code 1.101 以上。
-- 共通 VSIX `agentdesklink-0.1.12.vsix`。[対応環境と既知の制限](KNOWN_ISSUES.md)を確認してください。
-- Chrome がない場合、初回の Chromium 自動取得に必要なネット接続。
+- 共通 VSIX `agentdesklink-0.2.0-native.vsix` または OS 別ネイティブ版。[対応環境と既知の制限](KNOWN_ISSUES.md)を確認してください。
+- ブラウザー操作を使う場合は、インストール済みの Chrome、Edge、または Chromium。
 
-1 つの VSIX に macOS / Apple silicon、Windows x64、Linux x64 用の Node.js と画像処理ライブラリを同梱します。macOS/Windows/Linux 用のデスクトップ操作 helper も含みます（Linux は Python 3 スクリプトで、OS の python3-gi などが必要です）。起動時に対応するものを選ぶため、別途ビルドする必要はありません。
+共通 VSIX には macOS / Apple silicon、Windows x64、Linux x64 用の Rust ランタイムとデスクトップ用ヘルパーが含まれます。起動時に環境に合うランタイムを選びます。Linux のデスクトップ操作には `at-spi2-core` が必要です。
 
 配布ファイルは各 OS 共通です。macOS x64、Windows arm64、Linux arm64 は今回の共通 VSIX の対象外です。
 
 ## インストール
 
-1. リリースページから `agentdesklink-0.1.12.vsix` と `SHA256SUMS` をダウンロードします。
+1. リリースページから共通版または環境に合う OS 別ネイティブ版の VSIX と `SHA256SUMS` をダウンロードします。
 2. [更新ガイドの方法](UPDATES.md)で VSIX の SHA-256 を計算し、一覧と一致することを確認します。
 3. VS Code のコマンドパレットで「拡張機能: VSIXからのインストール」を選び、VSIX を指定します。
 4. 利用するフォルダーを開き、内容を確認してワークスペースを信頼します。
@@ -84,7 +110,7 @@ Claude Code、Claude Desktop、Codex、Cursor、Windsurf、Devin、Gemini CLI、
 
 詳しい設定と対応範囲は[操作設定と承認](OPERATIONS.md)を参照してください。
 
-Node.js と helper は同梱したものを利用します。パスの手動指定は不要です。Chrome は専用プロファイルで起動し、普段のログイン状態を共有しません。Chrome がない場合は専用 Chromium を取得し、次回以降は保存済みのものを利用します。
+拡張機能は同梱の Rust サーバーとヘルパーを起動します。標準の場所にインストールした Chromium 系ブラウザーは自動で検出します。
 
 CLI を別の MCP ホストから起動する場合は、`--config` でポリシー JSON を指定します。この設定は VS Code 拡張とは別です。
 
@@ -93,7 +119,7 @@ CLI を別の MCP ホストから起動する場合は、`--config` でポリシ
 - **macOS**: デスクトップ操作にはアクセシビリティ権限、画像取得には画面収録権限が必要です。利用者がシステム設定で許可してください。
 - **Windows**: 対象アプリとサーバーを同じ対話セッションで実行します。
 - **Linux x64（Ubuntu 24.04）**: ブラウザ操作に対応します。Chrome または Chromium の実行に必要な共有ライブラリを OS 側で用意し、OS sandbox が動作する一般ユーザーの環境で実行してください。共有ライブラリが不足する場合は、OS のパッケージ管理機能でブラウザの実行環境を導入してください。
-- **Linux のデスクトップ操作（AT-SPI2）**: `sudo apt install python3-gi gir1.2-atspi-2.0 at-spi2-core` を導入し、アクセシビリティを有効にします（GNOME: `gsettings set org.gnome.desktop.interface toolkit-accessibility true`。X11 セッションの他のデスクトップでは `at-spi-bus-launcher` が動作していれば十分です）。設定パネルのアプリ ID には AT-SPI のアプリケーション名、パスには実行ファイルの絶対パス（`readlink /proc/<pid>/exe` の値。スクリプトのアプリではインタープリターのパス）を指定します。アプリケーション名は次のコマンドで確認できます。
+- **Linux のデスクトップ操作（AT-SPI2）**: `sudo apt install at-spi2-core` を実行し、アクセシビリティを有効にします（GNOME: `gsettings set org.gnome.desktop.interface toolkit-accessibility true`。X11 セッションの他のデスクトップでは `at-spi-bus-launcher` が動作していれば十分です）。設定パネルのアプリ ID には AT-SPI のアプリケーション名、パスには実行ファイルの絶対パス（`readlink /proc/<pid>/exe` の値。スクリプトのアプリではインタープリターのパス）を指定します。次の診断コマンドを使う場合は `python3-gi` と `gir1.2-atspi-2.0` も導入してください。
 
   ```sh
   python3 -c "import gi; gi.require_version('Atspi','2.0'); from gi.repository import Atspi; d=Atspi.get_desktop(0); print(*[(a.get_name(), a.get_process_id()) for a in (d.get_child_at_index(i) for i in range(d.get_child_count())) if a], sep='\n')"
@@ -101,7 +127,7 @@ CLI を別の MCP ホストから起動する場合は、`--config` でポリシ
 
   対応するのはウィンドウの観測と click / fill / check / select / scroll の意味的操作です。標準モードでは削除・送信・購入・ログインなどの重要操作と、パスワードなどの機密欄を拒否します（「すべて許可」でも機密欄は拒否）。物理入力・ウィンドウ画像・アプリの起動／終了は Linux では未対応で、`adl_capabilities` の `platform_unsupported` に表示されます。Wayland ネイティブのアプリは画面上の位置を取得できず、大きさのみ有効で画面 ID は空です。Wayland セッションでも XWayland アプリには X の画面 ID を返します。GTK 4 のチェックボックスは AT-SPI の操作を持たないため `check` は対応外として報告されます。GTK のページタブを切り替えると、セッションを維持して警告 `focus_moved` を返すので、次の操作の前に観測し直してください。別のウィンドウやアプリがアクティブになると、セッションを閉じて `desktop_focus_changed` を返します。`select` はコンボボックス・リスト・タブリストに `value` を渡して選択肢を名前で選べます。前提パッケージやアクセシビリティバスがない場合、操作は理由 `linux_accessibility_unavailable` で失敗します。
 
-Ubuntu 24.04 では、OS がユーザー名前空間を制限するため、自動取得した Chromium の起動に管理者による sandbox の設定が必要になる場合があります。OS に導入した Chrome を使うか、管理者に Chromium の [sandbox 設定](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)を確認してもらってください。AgentDeskLink は OS の設定を自動変更せず、Chromium の sandbox を無効にして起動することもありません。
+Ubuntu 24.04 では、OS がユーザー名前空間を制限するため、インストール済みの Chromium を起動する際に sandbox の設定が必要になる場合があります。管理者に Chromium の [sandbox 設定](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)を確認してもらってください。AgentDeskLink は OS の設定を自動変更せず、Chromium の sandbox を無効にして起動することもありません。
 
 仮想ワークスペースは非対応です。通常のフォルダーでも、信頼されていない間は MCP を有効にできません。
 

@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 if(-not $OutputDirectory){$OutputDirectory=Join-Path $root ('artifacts/windows-lifecycle-'+[Guid]::NewGuid().ToString('N'))}
 $out=[IO.Path]::GetFullPath($OutputDirectory);New-Item -ItemType Directory -Path $out -Force|Out-Null
-$node=(Get-Command node -ErrorAction Stop).Source
+$cargo=(Get-Command cargo -ErrorAction Stop).Source
  Add-Type -AssemblyName UIAutomationClient;Add-Type -AssemblyName UIAutomationTypes;Add-Type -AssemblyName WindowsBase
  $uia=[Windows.Automation.AutomationElement].Assembly.Location;$types=[Windows.Automation.AutomationProperty].Assembly.Location
  Add-Type -ReferencedAssemblies @($uia,$types,'System.dll') -TypeDefinition @'
@@ -31,12 +31,15 @@ $process=$null;$started=$false
 try{
  Set-Location $root
  [ADLWindowsCheck]::Start();$started=$true
- $argsList=@((Join-Path $root 'scripts/windows-background-charmap.mjs'),[IO.Path]::GetFullPath($HelperExe),[IO.Path]::GetFullPath($ApplicationExe),$out)
- if($argsList|Where-Object {$_ -match '"|[\r\n]'}){throw 'Paths must not contain quotes or line breaks'}
- $info=New-Object Diagnostics.ProcessStartInfo;$info.FileName=$node;$info.Arguments=($argsList|ForEach-Object {'"'+($_ -replace '(\\+)$','$1$1')+'"'}) -join ' '
+ # The scenario is the ignored Rust acceptance test desktop_acceptance::windows::windows_background_charmap.
+ $argsList=@('test','--locked','--manifest-path',(Join-Path $root 'native/agentdesklink/Cargo.toml'),'--test','desktop_acceptance','--','--ignored','--exact','windows::windows_background_charmap','--test-threads=1')
+ if(@([IO.Path]::GetFullPath($HelperExe),[IO.Path]::GetFullPath($ApplicationExe),$out)|Where-Object {$_ -match '"|[\r\n]'}){throw 'Paths must not contain quotes or line breaks'}
+ $info=New-Object Diagnostics.ProcessStartInfo;$info.FileName=$cargo;$info.Arguments=($argsList|ForEach-Object {'"'+($_ -replace '(\\+)$','$1$1')+'"'}) -join ' '
+ $info.EnvironmentVariables['ADL_DESKTOP_HELPER']=[IO.Path]::GetFullPath($HelperExe);$info.EnvironmentVariables['ADL_DESKTOP_APP']=[IO.Path]::GetFullPath($ApplicationExe);$info.EnvironmentVariables['ADL_DESKTOP_OUT']=$out
  $info.WorkingDirectory=$root;$info.UseShellExecute=$false;$info.CreateNoWindow=$true;$info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
  $process=[Diagnostics.Process]::Start($info);$stdout=$process.StandardOutput.ReadToEndAsync();$stderr=$process.StandardError.ReadToEndAsync()
- if(-not $process.WaitForExit(180000)){throw 'Lifecycle MCP test exceeded 180 seconds'}
+ # Includes the first cargo build of the test binary.
+ if(-not $process.WaitForExit(1200000)){throw 'Lifecycle MCP test exceeded 20 minutes'}
  [IO.File]::WriteAllText((Join-Path $out 'stdout.txt'),$stdout.Result,[Text.UTF8Encoding]::new($false));[IO.File]::WriteAllText((Join-Path $out 'stderr.txt'),$stderr.Result,[Text.UTF8Encoding]::new($false))
  if($process.ExitCode -ne 0){throw ('Lifecycle MCP test failed: '+$process.ExitCode)}
 }finally{

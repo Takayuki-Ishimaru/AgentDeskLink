@@ -1,0 +1,29 @@
+# Development commands of AgentDeskLink. Run them from the repository root:
+#
+#   cargo adl-build            the VS Code host entry (dist/extension/extension.cjs) from the shim
+#   cargo adl-prepare-runtime  the native runtime for this host under runtime/
+#   cargo adl-package          the VSIX for this host under artifacts/ (builds the host entry first)
+#   cargo adl-verify           verify that VSIX
+#   cargo adl-test             every Rust test suite (see `cargo adl-test --help`)
+#   cargo adl-check            type check of the shim
+#   cargo adl-fmt              format the JavaScript and TypeScript that remains (Biome)
+#   cargo adl-fmt-check        fail if a file is not formatted
+#   cargo adl-acceptance       the evaluation harness (see `cargo adl-acceptance`)
+#   cargo adl-benchmark        the start-up benchmark
+#   cargo adl-start            run the MCP server from source
+#
+# Arguments after the alias are passed on, for example
+# `cargo adl-test --deny-node --chromium <chrome>`. Nothing here needs Node.js or npm.
+# Only aliases are defined: this file changes no build setting of any crate.
+[alias]
+adl-build = "run --locked --manifest-path scripts/native-vsix/Cargo.toml -- build-extension --project ."
+adl-prepare-runtime = "run --locked --manifest-path scripts/native-vsix/Cargo.toml -- prepare-project-runtime --project ."
+adl-package = "run --locked --manifest-path scripts/native-vsix/Cargo.toml -- build-host-component --project ."
+adl-verify = "run --locked --manifest-path scripts/native-vsix/Cargo.toml -- verify --project ."
+adl-test = "run --locked --manifest-path scripts/test-runner/Cargo.toml --"
+adl-check = "run --locked --manifest-path scripts/typecheck/Cargo.toml -- --project . --reference"
+adl-fmt = "run --locked --manifest-path scripts/format/Cargo.toml -- format"
+adl-fmt-check = "run --locked --manifest-path scripts/format/Cargo.toml -- check"
+adl-acceptance = "run --locked --manifest-path scripts/acceptance/Cargo.toml --"
+adl-benchmark = "run --locked --manifest-path scripts/startup-benchmark/Cargo.toml --"
+adl-start = "run --quiet --locked --manifest-path native/agentdesklink/Cargo.toml --"

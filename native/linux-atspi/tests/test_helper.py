@@ -18,14 +18,16 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 HELPER = os.path.join(HERE, '..', 'adl-linux-atspi-helper.py')
 FIXTURE = os.path.join(HERE, '..', 'fixture', 'fixture.py')
-# The helper's shebang is /usr/bin/python3 (the interpreter that owns python3-gi); the fixture runs under the same binary so /proc/<pid>/exe matches.
+# Use the system Python with GI for the GTK fixture; /proc/<pid>/exe must match it.
 PYTHON = os.path.realpath('/usr/bin/python3') if os.path.exists('/usr/bin/python3') else os.path.realpath(sys.executable)
+HELPER_BINARY = os.environ.get('ADL_LINUX_ATSPI_HELPER')
+HELPER_COMMAND = [HELPER_BINARY] if HELPER_BINARY else [PYTHON, HELPER]
 APP = 'adl-fixture-' + str(os.getpid())
 
 
 class Helper:
     def __init__(self, *flags, env=None, app_path=PYTHON, app_id=APP):
-        self.process = subprocess.Popen([PYTHON, HELPER, '--app-id', app_id, '--app-path', app_path, *flags], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.process = subprocess.Popen([*HELPER_COMMAND, '--app-id', app_id, '--app-path', app_path, *flags], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE, env=env if env is not None else os.environ.copy())
         self.counter = 0
 
@@ -498,15 +500,15 @@ class FixtureTest(unittest.TestCase):
         helper = self.helper('--allow-all', env=env)
         reply = helper.error('discover')
         self.assertEqual(reply['error']['code'], 'E_ATSPI_UNAVAILABLE')
-        self.assertIn('python3-gi', reply['error']['message'])
+        self.assertIn('at-spi2-core' if HELPER_BINARY else 'python3-gi', reply['error']['message'])
         self.assertEqual(helper.error('discover')['error']['code'], 'E_ATSPI_UNAVAILABLE', 'the helper keeps answering instead of crashing')
 
     def test_15_usage_errors_exit_2(self):
         for args in ([], ['--app-id', APP], ['--app-id', APP, '--app-path', 'relative'], ['--app-id', APP, '--app-path', PYTHON, '--bogus'], ['--app-id', APP, '--app-path', PYTHON, '--operation-mode', 'all']):
-            result = subprocess.run([PYTHON, HELPER, *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+            result = subprocess.run([*HELPER_COMMAND, *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
             self.assertEqual(result.returncode, 2, args)
             self.assertIn(b'usage:', result.stderr)
-        released = subprocess.run([PYTHON, HELPER, '--release-input'], stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+        released = subprocess.run([*HELPER_COMMAND, '--release-input'], stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
         self.assertEqual((released.returncode, json.loads(released.stdout)), (0, {'released_input': True}))
 
 

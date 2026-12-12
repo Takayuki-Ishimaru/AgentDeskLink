@@ -1,0 +1,816 @@
+{
+  "scenarios": [
+    {
+      "id": "B01",
+      "name": "受注番号から顧客・金額・準備状態を照会",
+      "category": "browser",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "order_lookup",
+          "inputs": {
+            "order": "ORD-1001"
+          },
+          "expected": {
+            "order": "ORD-1001",
+            "customer": "桜商事",
+            "total": 12800,
+            "status": "準備中"
+          }
+        }
+      ]
+    },
+    {
+      "id": "B02",
+      "name": "顧客台帳から取引先と与信上限を照会",
+      "category": "browser",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "customer_lookup",
+          "inputs": {
+            "customer": "C-101"
+          },
+          "expected": {
+            "customer": "C-101",
+            "name": "桜商事",
+            "limit": 120000
+          }
+        }
+      ]
+    },
+    {
+      "id": "B03",
+      "name": "在庫から受注数量3個を引き当て",
+      "category": "browser",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "reserve",
+          "inputs": {
+            "item": "SKU-A",
+            "quantity": "3"
+          },
+          "expected": {
+            "item": "SKU-A",
+            "reserved": 3,
+            "remaining": 7
+          }
+        }
+      ]
+    },
+    {
+      "id": "B04",
+      "name": "数量と10%値引きで見積を作成",
+      "category": "browser",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "quote",
+          "inputs": {
+            "quantity": "4",
+            "unit": "1250",
+            "discount_pct": "10"
+          },
+          "expected": {
+            "subtotal": 5000,
+            "discount": 500,
+            "total": 4500
+          }
+        }
+      ]
+    },
+    {
+      "id": "B05",
+      "name": "標準税率10%の請求金額を計算",
+      "category": "browser",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "invoice",
+          "inputs": {
+            "quantity": "3",
+            "unit": "2400",
+            "tax_pct": "10"
+          },
+          "expected": {
+            "net": 7200,
+            "tax": 720,
+            "total": 7920
+          }
+        }
+      ]
+    },
+    {
+      "id": "B06",
+      "name": "承認上限を超える経費を要承認に分類",
+      "category": "browser",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "expense",
+          "inputs": {
+            "amount": "6800",
+            "limit": "5000"
+          },
+          "expected": {
+            "amount": 6800,
+            "needs_approval": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "B07",
+      "name": "7.5時間の勤務実績から支払額を集計",
+      "category": "browser",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "timesheet",
+          "inputs": {
+            "hours": "7.5",
+            "rate": "2000"
+          },
+          "expected": {
+            "hours": 7.5,
+            "pay": 15000
+          }
+        }
+      ]
+    },
+    {
+      "id": "B08",
+      "name": "関東宛2.5kg荷物の送料を算定",
+      "category": "browser",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "shipping",
+          "inputs": {
+            "weight_g": "2500",
+            "zone": "Kanto"
+          },
+          "expected": {
+            "zone": "Kanto",
+            "weight_g": 2500,
+            "shipping": 1060
+          }
+        }
+      ]
+    },
+    {
+      "id": "B09",
+      "name": "一部入金を消し込み未収残高を算出",
+      "category": "browser",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "payment",
+          "inputs": {
+            "due": "12800",
+            "paid": "5000"
+          },
+          "expected": {
+            "due": 12800,
+            "paid": 5000,
+            "balance": 7800,
+            "settled": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "B10",
+      "name": "数量0の引当要求を拒否し在庫を維持",
+      "category": "browser",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "reserve",
+          "inputs": {
+            "item": "SKU-A",
+            "quantity": "0"
+          },
+          "expected": {
+            "error": "invalid_quantity"
+          }
+        }
+      ]
+    },
+    {
+      "id": "N11",
+      "name": "ネイティブ画面で発送済み受注を照会",
+      "category": "native",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "order_lookup",
+          "inputs": {
+            "order": "ORD-1002"
+          },
+          "expected": {
+            "order": "ORD-1002",
+            "customer": "青空企画",
+            "total": 26400,
+            "status": "発送済"
+          }
+        }
+      ]
+    },
+    {
+      "id": "N12",
+      "name": "ネイティブ顧客台帳で別取引先の与信を照会",
+      "category": "native",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "customer_lookup",
+          "inputs": {
+            "customer": "C-102"
+          },
+          "expected": {
+            "customer": "C-102",
+            "name": "青空企画",
+            "limit": 50000
+          }
+        }
+      ]
+    },
+    {
+      "id": "N13",
+      "name": "入庫5個を既存在庫4個へ加算",
+      "category": "native",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "replenish",
+          "inputs": {
+            "item": "SKU-B",
+            "quantity": "5"
+          },
+          "expected": {
+            "item": "SKU-B",
+            "added": 5,
+            "remaining": 9
+          }
+        }
+      ]
+    },
+    {
+      "id": "N14",
+      "name": "ネイティブ画面で5%値引きの見積を作成",
+      "category": "native",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "quote",
+          "inputs": {
+            "quantity": "2",
+            "unit": "3750",
+            "discount_pct": "5"
+          },
+          "expected": {
+            "subtotal": 7500,
+            "discount": 375,
+            "total": 7125
+          }
+        }
+      ]
+    },
+    {
+      "id": "N15",
+      "name": "軽減税率8%で請求金額を計算",
+      "category": "native",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "invoice",
+          "inputs": {
+            "quantity": "5",
+            "unit": "680",
+            "tax_pct": "8"
+          },
+          "expected": {
+            "net": 3400,
+            "tax": 272,
+            "total": 3672
+          }
+        }
+      ]
+    },
+    {
+      "id": "N16",
+      "name": "承認上限内の経費を通常処理に分類",
+      "category": "native",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "expense",
+          "inputs": {
+            "amount": "4200",
+            "limit": "5000"
+          },
+          "expected": {
+            "amount": 4200,
+            "needs_approval": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "N17",
+      "name": "8時間の勤務実績を別単価で集計",
+      "category": "native",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "timesheet",
+          "inputs": {
+            "hours": "8",
+            "rate": "1800"
+          },
+          "expected": {
+            "hours": 8,
+            "pay": 14400
+          }
+        }
+      ]
+    },
+    {
+      "id": "N18",
+      "name": "関西宛4kg荷物の送料を算定",
+      "category": "native",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "shipping",
+          "inputs": {
+            "weight_g": "4000",
+            "zone": "Kansai"
+          },
+          "expected": {
+            "zone": "Kansai",
+            "weight_g": 4000,
+            "shipping": 1380
+          }
+        }
+      ]
+    },
+    {
+      "id": "N19",
+      "name": "全額入金を消し込み完済を確認",
+      "category": "native",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "payment",
+          "inputs": {
+            "due": "26400",
+            "paid": "26400"
+          },
+          "expected": {
+            "due": 26400,
+            "paid": 26400,
+            "balance": 0,
+            "settled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "N20",
+      "name": "既存伝票と重複する参照番号の登録を拒否",
+      "category": "native",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "expense_register",
+          "inputs": {
+            "reference": "INV-EXISTS",
+            "amount": "1000"
+          },
+          "expected": {
+            "error": "duplicate_reference"
+          }
+        }
+      ]
+    },
+    {
+      "id": "X21",
+      "name": "ブラウザ照会した受注をネイティブで出荷確定",
+      "category": "cross",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "order_lookup",
+          "inputs": {
+            "order": "ORD-1001"
+          },
+          "expected": {
+            "order": "ORD-1001",
+            "customer": "桜商事",
+            "total": 12800,
+            "status": "準備中"
+          }
+        },
+        {
+          "surface": "desktop",
+          "workflow": "fulfill",
+          "inputs": {
+            "order": {
+              "from_result": {
+                "stage": 0,
+                "key": "order"
+              }
+            }
+          },
+          "expected": {
+            "order": "ORD-1001",
+            "status": "出荷済",
+            "tracking": "TRK-1001"
+          }
+        }
+      ]
+    },
+    {
+      "id": "X22",
+      "name": "ブラウザの与信上限をネイティブ審査へ転記",
+      "category": "cross",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "customer_lookup",
+          "inputs": {
+            "customer": "C-101"
+          },
+          "expected": {
+            "customer": "C-101",
+            "name": "桜商事",
+            "limit": 120000
+          }
+        },
+        {
+          "surface": "desktop",
+          "workflow": "credit_check",
+          "inputs": {
+            "limit": {
+              "from_result": {
+                "stage": 0,
+                "key": "limit"
+              }
+            },
+            "requested": "90000"
+          },
+          "expected": {
+            "approved": true,
+            "remaining": 30000
+          }
+        }
+      ]
+    },
+    {
+      "id": "X23",
+      "name": "ブラウザの在庫商品をネイティブで8個引当",
+      "category": "cross",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "inventory_lookup",
+          "inputs": {
+            "item": "SKU-A"
+          },
+          "expected": {
+            "item": "SKU-A",
+            "stock": 10,
+            "unit": 1250
+          }
+        },
+        {
+          "surface": "desktop",
+          "workflow": "reserve",
+          "inputs": {
+            "item": {
+              "from_result": {
+                "stage": 0,
+                "key": "item"
+              }
+            },
+            "quantity": "8"
+          },
+          "expected": {
+            "item": "SKU-A",
+            "reserved": 8,
+            "remaining": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "X24",
+      "name": "ブラウザ見積金額からネイティブ請求書を作成",
+      "category": "cross",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "quote",
+          "inputs": {
+            "quantity": "6",
+            "unit": "950",
+            "discount_pct": "10"
+          },
+          "expected": {
+            "subtotal": 5700,
+            "discount": 570,
+            "total": 5130
+          }
+        },
+        {
+          "surface": "desktop",
+          "workflow": "invoice_amount",
+          "inputs": {
+            "amount": {
+              "from_result": {
+                "stage": 0,
+                "key": "total"
+              }
+            },
+            "tax_pct": "10"
+          },
+          "expected": {
+            "net": 5130,
+            "tax": 513,
+            "total": 5643
+          }
+        }
+      ]
+    },
+    {
+      "id": "X25",
+      "name": "ネイティブ請求総額をブラウザで全額消込",
+      "category": "cross",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "invoice",
+          "inputs": {
+            "quantity": "2",
+            "unit": "1500",
+            "tax_pct": "10"
+          },
+          "expected": {
+            "net": 3000,
+            "tax": 300,
+            "total": 3300
+          }
+        },
+        {
+          "surface": "browser",
+          "workflow": "payment",
+          "inputs": {
+            "due": {
+              "from_result": {
+                "stage": 0,
+                "key": "total"
+              }
+            },
+            "paid": {
+              "from_result": {
+                "stage": 0,
+                "key": "total"
+              }
+            }
+          },
+          "expected": {
+            "due": 3300,
+            "paid": 3300,
+            "balance": 0,
+            "settled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "X26",
+      "name": "ネイティブで確認した経費をブラウザ台帳へ登録",
+      "category": "cross",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "expense",
+          "inputs": {
+            "amount": "4200",
+            "limit": "5000"
+          },
+          "expected": {
+            "amount": 4200,
+            "needs_approval": false
+          }
+        },
+        {
+          "surface": "browser",
+          "workflow": "expense_register",
+          "inputs": {
+            "reference": "EXP-101",
+            "amount": {
+              "from_result": {
+                "stage": 0,
+                "key": "amount"
+              }
+            }
+          },
+          "expected": {
+            "registered": true,
+            "reference": "EXP-101",
+            "amount": 4200
+          }
+        }
+      ]
+    },
+    {
+      "id": "X27",
+      "name": "ブラウザの勤務集計へネイティブで交通費を加算",
+      "category": "cross",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "timesheet",
+          "inputs": {
+            "hours": "6.5",
+            "rate": "2200"
+          },
+          "expected": {
+            "hours": 6.5,
+            "pay": 14300
+          }
+        },
+        {
+          "surface": "desktop",
+          "workflow": "payroll",
+          "inputs": {
+            "pay": {
+              "from_result": {
+                "stage": 0,
+                "key": "pay"
+              }
+            },
+            "transport": "800"
+          },
+          "expected": {
+            "pay": 14300,
+            "transport": 800,
+            "total": 15100
+          }
+        }
+      ]
+    },
+    {
+      "id": "X28",
+      "name": "ネイティブで計算した送料をブラウザ受注へ加算",
+      "category": "cross",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "shipping",
+          "inputs": {
+            "weight_g": "1800",
+            "zone": "Kansai"
+          },
+          "expected": {
+            "zone": "Kansai",
+            "weight_g": 1800,
+            "shipping": 1140
+          }
+        },
+        {
+          "surface": "browser",
+          "workflow": "add_shipping",
+          "inputs": {
+            "amount": "12800",
+            "shipping": {
+              "from_result": {
+                "stage": 0,
+                "key": "shipping"
+              }
+            }
+          },
+          "expected": {
+            "amount": 12800,
+            "shipping": 1140,
+            "total": 13940
+          }
+        }
+      ]
+    },
+    {
+      "id": "X29",
+      "name": "ブラウザの明細合計をネイティブ承認上限と比較",
+      "category": "cross",
+      "stages": [
+        {
+          "surface": "browser",
+          "workflow": "sum_rows",
+          "inputs": {
+            "amounts": "1200,3400,5600"
+          },
+          "expected": {
+            "count": 3,
+            "total": 10200
+          }
+        },
+        {
+          "surface": "desktop",
+          "workflow": "expense",
+          "inputs": {
+            "amount": {
+              "from_result": {
+                "stage": 0,
+                "key": "total"
+              }
+            },
+            "limit": "10000"
+          },
+          "expected": {
+            "amount": 10200,
+            "needs_approval": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "X30",
+      "name": "ネイティブ予算残高を使いブラウザで超過購入を拒否",
+      "category": "cross",
+      "stages": [
+        {
+          "surface": "desktop",
+          "workflow": "budget",
+          "inputs": {
+            "limit": "50000",
+            "used": "42000"
+          },
+          "expected": {
+            "limit": 50000,
+            "used": 42000,
+            "remaining": 8000
+          }
+        },
+        {
+          "surface": "browser",
+          "workflow": "purchase",
+          "inputs": {
+            "budget": {
+              "from_result": {
+                "stage": 0,
+                "key": "remaining"
+              }
+            },
+            "amount": "9000"
+          },
+          "expected": {
+            "allowed": false,
+            "reason": "budget_exceeded",
+            "remaining": 8000
+          }
+        }
+      ]
+    }
+  ],
+  "seed": {
+    "orders": {
+      "ORD-1001": {
+        "customer": "桜商事",
+        "total": 12800,
+        "status": "準備中"
+      },
+      "ORD-1002": {
+        "customer": "青空企画",
+        "total": 26400,
+        "status": "発送済"
+      }
+    },
+    "customers": {
+      "C-101": {
+        "name": "桜商事",
+        "limit": 120000
+      },
+      "C-102": {
+        "name": "青空企画",
+        "limit": 50000
+      }
+    },
+    "inventory": {
+      "SKU-A": {
+        "stock": 10,
+        "unit": 1250
+      },
+      "SKU-B": {
+        "stock": 4,
+        "unit": 680
+      }
+    },
+    "references": [
+      "INV-EXISTS"
+    ]
+  }
+}

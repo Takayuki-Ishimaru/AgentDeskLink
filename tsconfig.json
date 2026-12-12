@@ -8,5 +8,5 @@
     "skipLibCheck": true, "outDir": "dist", "rootDir": ".",
     "declaration": true, "sourceMap": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "benchmarks/**/*.ts"]
+  "include": ["src/extension/shim.cts"]
 }

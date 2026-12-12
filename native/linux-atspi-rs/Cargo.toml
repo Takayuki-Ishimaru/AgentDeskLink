@@ -1,0 +1,16 @@
+[package]
+name = "adl-linux-atspi-helper"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+fancy-regex = "0.14"
+libc = "0.2"
+libloading = "0.8"
+serde_json = "1"
+unicode-normalization = "0.1"
+x11rb = "0.13"
+
+[dev-dependencies]
+sha2 = "0.10"

@@ -2,7 +2,7 @@
 """Synthetic GTK4 fixture for the Linux AT-SPI helper tests (toolkit verification). Test-only; never a product surface.
 
 GTK4 has no ATK accessible IDs; controls are identified by role and accessible label. The control directory
-(ADL_FIXTURE_CONTROL) accepts the command 'quit'.
+(ADL_FIXTURE_CONTROL) accepts the commands 'quit' and 'move-focus' (the same effect as the 'Move focus' button).
 """
 import os
 import sys
@@ -16,6 +16,7 @@ GLib.set_prgname(os.environ.get('ADL_FIXTURE_APP_NAME', 'adl-fixture-gtk4'))
 CONTROL = os.environ.get('ADL_FIXTURE_CONTROL', '')
 if CONTROL:
     os.makedirs(CONTROL, exist_ok=True)
+move_focus = [lambda: None]
 
 
 def labelled(widget, text):
@@ -63,6 +64,16 @@ def build():
     row.append(Gtk.Button(label='Pair'))
     row.append(Gtk.Label(label='Pair note'))
     box.append(row)
+
+    def on_move_focus(_button=None):
+        # Toggles keyboard focus between the Name and Password fields (focus inside the window changes, the active window does not).
+        focus = window.get_focus()
+        (password if focus is not None and (focus is entry or focus.is_ancestor(entry)) else entry).grab_focus()
+
+    move = Gtk.Button(label='Move focus')
+    move.connect('clicked', on_move_focus)
+    box.append(move)
+    move_focus[0] = on_move_focus
     disabled = Gtk.Button(label='Disabled')
     disabled.set_sensitive(False)
     box.append(disabled)
@@ -84,6 +95,8 @@ def poll():
                 continue
             if command == 'quit':
                 application.quit()
+            elif command == 'move-focus':
+                move_focus[0]()
     return True
 
 

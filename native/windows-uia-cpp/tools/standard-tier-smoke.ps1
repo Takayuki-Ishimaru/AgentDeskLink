@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 # Exercises the real helper's --operation-mode standard|ask tiers against the WinForms fixture over the JSONL protocol.
 # Semantic background mode only: no pointer, keyboard or focus is touched. Build first (tools\smoke.ps1 or the README
-# cmake commands plus `dotnet publish tools\fixture`), then run from an interactive desktop session:
+# cargo build with --target-dir <build> plus `dotnet publish tools\fixture`), then run from an interactive desktop session:
 #   powershell -ExecutionPolicy Bypass -File tools\standard-tier-smoke.ps1 -BuildDir <build> [-FixtureExe <FixtureApp.exe>]
 [CmdletBinding()]
 param(

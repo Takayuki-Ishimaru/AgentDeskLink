@@ -166,7 +166,7 @@ def window_states(app):
     """{window title: set of AT-SPI state nicks} read directly from the bus, independent of the helper."""
     import gi
     gi.require_version('Atspi', '2.0')
-    from gi.repository import Atspi
+    from gi.repository import Atspi, GLib
     desktop = Atspi.get_desktop(0)
     found = {}
     for index in range(desktop.get_child_count()):
@@ -174,7 +174,35 @@ def window_states(app):
         if application is not None and application.get_name() == app:
             for child in range(application.get_child_count()):
                 window = application.get_child_at_index(child)
-                found[window.get_name()] = set(state.value_nick for state in window.get_state_set().get_states())
+                if window is None:  # the fixture may close its dialog between the count and lookup
+                    continue
+                try:
+                    found[window.get_name()] = set(state.value_nick for state in window.get_state_set().get_states())
+                except GLib.Error:
+                    pass  # ... or between the lookup and reading its properties: a window that is gone is not listed
+    return found
+
+
+def focused_names(app):
+    """Names of the accessibles of the application that have STATE_FOCUSED, read directly from the bus, independent of the helper."""
+    import gi
+    gi.require_version('Atspi', '2.0')
+    from gi.repository import Atspi
+    desktop = Atspi.get_desktop(0)
+    found = []
+
+    def visit(node, depth):
+        if node is None or depth > 12:
+            return
+        if node.get_state_set().contains(Atspi.StateType.FOCUSED):
+            found.append(node.get_name())
+        for index in range(min(node.get_child_count(), 64)):
+            visit(node.get_child_at_index(index), depth + 1)
+
+    for index in range(desktop.get_child_count()):
+        application = desktop.get_child_at_index(index)
+        if application is not None and application.get_name() == app:
+            visit(application, 0)
     return found
 
 
@@ -217,7 +245,22 @@ class RealWindowManagerTest(ScenarioBase):
         self.assertEqual(self.act(helper, target, session_id, snapshot, 'button', 'Run', action='click').get('result'), {'applied': True})
 
     def test_other_client_taking_window_focus_during_click_is_reported(self):
+        from gi.repository import GLib
+
+        def other_window_closed():
+            try:
+                return 'ADL Other' not in window_states(self.app)
+            except GLib.Error:
+                # The provider may remove the dialog between reading its handle
+                # and its properties. Require a fresh, complete observation.
+                return False
+
         for _ in range(3):
+            # The preceding click deliberately activates this window. Close it
+            # before rearming the fixture so the WM's focus-stealing policy
+            # cannot defer the reset to the original window.
+            self.command('close-other')
+            self.assertTrue(wait_for(other_window_closed))
             self.command('activate-main')
             self.assertTrue(wait_for(lambda: 'active' in window_states(self.app).get('ADL Fixture', ())))
             helper = self.helper()
@@ -298,7 +341,8 @@ class Gtk4Test(ScenarioBase):
         target, session_id, snapshot = self.session(helper)
         before = by(snapshot['elements'], role='text', name_prefix='Async:')['name']
         started = time.monotonic()
-        self.assertEqual(self.act(helper, target, session_id, snapshot, 'button', 'Async', action='click').get('result'), {'applied': True})
+        applied = self.act(helper, target, session_id, snapshot, 'button', 'Async', action='click')
+        self.assertEqual(applied.get('result'), {'applied': True}, applied)
         after = helper.ok('snapshot', target_id=target['target_id'], session_id=session_id)
         elapsed = time.monotonic() - started
         shown = by(after['elements'], role='text', name_prefix='Async:')['name']
@@ -307,6 +351,50 @@ class Gtk4Test(ScenarioBase):
         self.assertGreater(after['revision'], snapshot['revision'])
         # Measured in the headless desktop; the bound leaves room for a slower CI machine.
         self.assertLess(elapsed, 1.5, 'act + snapshot took %.2f s' % elapsed)
+
+    def focused_session(self):
+        """A session whose snapshot saw the keyboard focus inside the window. GTK 4 offers no AT-SPI Collection query, so the
+        helper checks focus around an action with the focused elements that snapshot recorded instead of a query."""
+        if not os.environ.get('ADL_WM'):
+            self.skipTest('keyboard focus needs an active window: run through run-xvfb.sh with ADL_WM=openbox')
+        from gi.repository import GLib
+
+        def focused():
+            try:
+                return focused_names(self.app)
+            except GLib.Error:
+                return []
+
+        self.assertTrue(wait_for(lambda: len(focused()) > 0), 'the window manager should give the fixture keyboard focus')
+        helper = self.helper()
+        return (helper, focused, *self.session(helper))
+
+    def test_focus_moving_inside_the_window_is_reported(self):
+        helper, _focused, target, session_id, snapshot = self.focused_session()
+        applied = self.act(helper, target, session_id, snapshot, 'button', 'Run', action='click')
+        self.assertEqual(applied.get('result'), {'applied': True}, 'an action that leaves the focus alone is plainly applied: %r' % (applied,))
+        reply = self.act(helper, target, session_id, snapshot, 'button', 'Move focus', action='click')
+        self.assertEqual((reply['ok'], reply.get('result')), (True, {'applied': True, 'focus_moved': True}), reply)
+        self.assertEqual(helper.error('act', target_id=target['target_id'], session_id=session_id, element_id=by(snapshot['elements'], role='button', name='Run')['id'],
+                                      expected_revision=snapshot['revision'], action='click')['error']['code'], 'E_STALE_REVISION',
+                         'nothing runs on the stale observation')
+        fresh = helper.ok('snapshot', target_id=target['target_id'], session_id=session_id)
+        self.assertGreater(fresh['revision'], snapshot['revision'])
+        self.assertEqual(self.act(helper, target, session_id, fresh, 'button', 'Run', action='click').get('result'), {'applied': True})
+
+    def test_focus_moved_before_an_action_is_not_blamed_on_the_action(self):
+        # The application moves its focus after the snapshot: what the snapshot recorded no longer holds, so the helper
+        # examines the window again before the action and reports the action itself as applied without a focus move.
+        helper, focused, target, session_id, snapshot = self.focused_session()
+        before = focused()
+        self.command('move-focus')
+        self.assertTrue(wait_for(lambda: focused() not in ([], before)), 'the fixture should move its keyboard focus')
+        applied = self.act(helper, target, session_id, snapshot, 'button', 'Run', action='click')
+        self.assertEqual(applied.get('result'), {'applied': True}, applied)
+        moved = focused()
+        reply = self.act(helper, target, session_id, snapshot, 'button', 'Move focus', action='click')
+        self.assertEqual((reply['ok'], reply.get('result')), (True, {'applied': True, 'focus_moved': True}), reply)
+        self.assertTrue(wait_for(lambda: focused() not in ([], moved)))
 
 
 class QtTest(ScenarioBase):

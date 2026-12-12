@@ -1,7 +1,7 @@
 {
   "operationMode": "standard",
   "linux": {
-    "helperPath": "/absolute/path/AgentDeskLink/native/linux-atspi/adl-linux-atspi-helper.py",
+    "helperPath": "/absolute/path/AgentDeskLink/native/linux-atspi-rs/target/release/adl-linux-atspi-helper",
     "appId": "gnome-calculator",
     "appPath": "/usr/bin/gnome-calculator",
     "classification": "PUBLIC"

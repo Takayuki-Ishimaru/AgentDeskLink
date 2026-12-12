@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "tool": "biome",
+  "version": "2.6.8",
+  "release": "https://github.com/biomejs/biome/releases/download/%40biomejs/biome%402.6.8/",
+  "max_bytes": 160000000,
+  "platforms": {
+    "darwin-arm64": {
+      "asset": "biome-darwin-arm64",
+      "sha256": "16c2a522889a679768bafe463523aded030c51f17004cf5c579750422443fcc4",
+      "size": 87434784
+    },
+    "darwin-x64": {
+      "asset": "biome-darwin-x64",
+      "sha256": "81fe7e521e010117fe6ef85f96ec4609e316059e630850084ac49a2e5a7b665a",
+      "size": 90940456
+    },
+    "linux-arm64": {
+      "asset": "biome-linux-arm64",
+      "sha256": "3e5b3bf3ff21c4beecfef424fd429d6937c5e04fe5d332ad69d45806349ce20c",
+      "size": 91194912
+    },
+    "linux-arm64-musl": {
+      "asset": "biome-linux-arm64-musl",
+      "sha256": "d0bffa012f42384fcd91bace89955724b6b29c4520d15d84d74caba76724afc5",
+      "size": 85926408
+    },
+    "linux-x64": {
+      "asset": "biome-linux-x64",
+      "sha256": "fc1cb7c6664d6fa315144f58bd03096ee5d035e641538840a80262d59203d5dd",
+      "size": 99700856
+    },
+    "linux-x64-musl": {
+      "asset": "biome-linux-x64-musl",
+      "sha256": "babd16e0725f9c1bc55fa090c11cacd248c29026f61b7fceb7f3d2177313c822",
+      "size": 99903232
+    },
+    "win32-arm64": {
+      "asset": "biome-win32-arm64.exe",
+      "sha256": "361f0cd899096988c9da346d8cd16947ef8d7f75b324cd0e1c0ac8554bab4764",
+      "size": 101690880
+    },
+    "win32-x64": {
+      "asset": "biome-win32-x64.exe",
+      "sha256": "4328e7468693a259474b8d6810899fafa4af3ef7ceec446d1b98553c8f7b3ace",
+      "size": 119688192
+    }
+  }
+}

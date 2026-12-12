@@ -1,6 +1,6 @@
 # macOS Accessibility helper
 
-macOS 14+ Apple silicon、AppKit / ApplicationServices / CryptoKitを使用する固定JSONLヘルパーです。Xcode Command Line ToolsがあるMacで `./build.sh` を実行します。生成物は `build/adl-macos-ax-helper`。権限は `AXIsProcessTrusted()` で検査し、OSのアクセシビリティ権限がなければ停止します。自動的に権限を付与・要求しません。
+macOS 14+ のヘルパーは、すべてRustで書かれた単一の実行ファイル `adl-macos-ax-helper`（固定JSONL IPC）です。Accessibility（ApplicationServices）、AppKit、CoreGraphics、ScreenCaptureKit は objc2 とフレームワークのC APIを通して呼び出し、JSONは serde_json で扱います。Swiftのソースは含みません（試験用アプリ `fixture/` と `tools/*.swift` だけがSwiftです）。Rustツールチェーン（Cargo、`aarch64-apple-darwin` と必要なら `x86_64-apple-darwin` ターゲット）とXcode Command Line Toolsがある Mac で `./build.sh` を実行すると、`build/adl-macos-ax-helper` ができます。`build-helper.sh <arm64|x86_64> <出力パス> <cargoターゲットディレクトリ>` は指定アーキテクチャのReleaseビルドを出力パスへ置きます。起動引数と要求のトップレベル項目の検証、JSONLの入出力と応答サイズ制限、要求キュー、入力の取消しと期限判定、入力監視と解放記録の判定、入力設定の検証とジェスチャー経路の補間、キャプチャ画像の寸法制限と座標変換、キャプチャ用セッションのリビジョン管理、ノード生成と操作可否の判定、アプリのライフサイクル、物理入力の協調はRustのクレート `rust/` にあります。権限は `AXIsProcessTrusted()` で検査し、OSのアクセシビリティ権限がなければ停止します。自動的に権限を付与・要求しません。
 
 対象は設定したbundle IDとcanonicalな実行ファイルパスが一致する実行中のアプリだけです。PIDとカーネルが返す開始時刻、保持したAXWindowを検証します。各ウィンドウをopaque target IDとして列挙し、openはそのウィンドウだけへ結び付けます。AXWindowsへの所属とCFEqualを再確認し、破棄通知を処理するrun loopも保持します。同名で再作成したウィンドウへ古いセッションを接続し直しません。
 
@@ -27,26 +27,31 @@ SwiftUIの一部のツールバーボタンはAXSubroleを汎用failureで返し
 `fixture/` と `tools/` は合成データだけを使う試験用です。fixtureのforeground/interference等のコマンドは製品操作APIではありません。試験は同じOSデスクトップ上で1本ずつ実行してください。
 
 ```sh
-native/macos-ax/build.sh
-npm run build
-node scripts/macos-desktop-e2e.mjs
-node scripts/macos-desktop-negative.mjs
-node native/macos-ax/tools/lifecycle.mjs
-node scripts/macos-codex-host.mjs
+bash native/macos-ax/build.sh
+# 手動スモーク（実機のみ・#[ignore]。それぞれ build.sh の成果物と静かなデスクトップが必要）
+cargo test --locked --manifest-path native/macos-ax/rust/Cargo.toml --test smoke_lifecycle -- --ignored --nocapture
+# MCP-level acceptance against the Rust server (each needs an interactive desktop; see the comment above each test for its ADL_* variables)
+cargo test --locked --manifest-path native/agentdesklink/Cargo.toml --test desktop_acceptance -- --ignored --test-threads=1 macos::macos_desktop_e2e
+cargo test --locked --manifest-path native/agentdesklink/Cargo.toml --test desktop_acceptance -- --ignored --test-threads=1 macos::macos_desktop_negative
+cargo test --locked --manifest-path native/agentdesklink/Cargo.toml --test desktop_acceptance -- --ignored --test-threads=1 macos::macos_codex_host
 ```
 
-`build.sh` は意味的guardの純粋契約と `tests/semantic/cases.json` の回帰ベクトルも実行します。ベクトルはLinux側でschemaを検査した後、親Macで同じ製品Swift関数に対して実行します。OS入力を合成しない連続MCP確認は、親ディレクトリから `node benchmarks/acceptance/run.mjs --mode automatic --iterations 120 --out artifacts/my-native-repeat` で実行できます。これは実参加者の操作量を揃えた比較測定ではありません。
+`background_semantic` の入力履歴、監視の世代、フォーカス移行の許可判定、ポインター移動の証拠の一回限りの消費は Rust が管理します。`cargo test --locked --manifest-path rust/Cargo.toml` は `tests/semantic/cases.json` の回帰ベクトルと、下記の契約テストをLinuxを含む任意のUnixホストで実行します。固定のアプリ操作名、Darwin のプロセス開始時刻の取得と照合、新規インスタンスの判定、終了前の AXEdited 照会も Rust が行います。物理入力の排他ロックと復旧用ジャーナルの読み書きも Rust が管理します。
+
+Accessibility の属性取得と設定、ウィンドウ列挙、アクション実行、ヒットテスト、通知登録、AppKit のアプリ列挙と検索、起動設定、非同期起動と通常終了、ScreenCaptureKit のウィンドウ列挙、画像出力設定、撮影完了の受け取りと PNG エンコード、CoreGraphics のウィンドウ情報と入力状態の取得、読み取り専用のイベント監視、マウス・キー・スクロールイベントの作成と送信はすべて Rust の `mac` モジュール（macOS専用）が呼び出します。メインのイベントループ、標準入力の読取スレッド、要求の直列実行と終了、入力監視スレッドの起動と停止も Rust が管理します。AppKit・AXの呼び出しは従来どおりメインスレッドで行います。
+
+OS入力を合成しない連続MCP確認は、リポジトリのルートから `adl-acceptance run --server <agentdesklink> --mode automatic --iterations 120 --out artifacts/my-native-repeat` で実行できます（`scripts/acceptance` のクレート。`cargo run --locked --manifest-path scripts/acceptance/Cargo.toml -- run ...`。試験用アプリは `adl-acceptance build-macos` で作ります）。これは実参加者の操作量を揃えた比較測定ではありません。
 
 ## Policy tiers
 
 Policy tiers are launch arguments, never protocol fields. Without `--operation-mode` the helper keeps the existing `--controls-file` allowlist (or `--allow-all`) behaviour.
 
-- `--operation-mode standard`: no allowlist; the shared vocabulary decides, like the Linux and Windows helpers. Supported actions on enabled controls that are neither sensitive (`E_PRIVACY_BLOCKED`) nor consequential (`E_APPROVAL_REQUIRED`) are permitted. The consequential vocabulary is delete, remove (except "remove filters"), upload, send, submit, purchase, checkout, pay, payment, login, sign in/up, register, withdraw, transfer, confirm, cancel, order and the Japanese equivalents, matched on the AX name and the AXIdentifier after camelCase and `_`/`-` splitting (`consequentialLabel` in `src/Contract.swift`); `scroll` is exempt.
+- `--operation-mode standard`: no allowlist; the shared vocabulary decides, like the Linux and Windows helpers. Supported actions on enabled controls that are neither sensitive (`E_PRIVACY_BLOCKED`) nor consequential (`E_APPROVAL_REQUIRED`) are permitted. The consequential vocabulary is delete, remove (except "remove filters"), upload, send, submit, purchase, checkout, pay, payment, login, sign in/up, register, withdraw, transfer, confirm, cancel, order and the Japanese equivalents, matched on the AX name and the AXIdentifier after camelCase and `_`/`-` splitting (`consequential_label` in `rust/src/labels.rs`); `scroll` is exempt.
 - `--operation-mode ask`: the standard tier plus the request field `approved: true`, which the parent adds to exactly one `act` after a human approved that action in the VS Code dialog; it lifts only the consequential gate (sensitive controls still return `E_PRIVACY_BLOCKED`). Any other value of `approved`, or the field under another tier, is `E_INVALID_ARGUMENT`.
 
 `--operation-mode` cannot be combined with `--allow-all` or `--controls-file`; the helper exits with status 2. Discovery's `mutations_enabled` is true under either tier.
 
-Status: the tier and approval changes (`--operation-mode`, `approved`) have only been syntax-checked (`swiftc -parse` on Linux). They have not yet been compiled or run on a Mac, so run `./build.sh` and the desktop E2E scripts on a Mac before relying on them.
+Status: the tier and approval changes (`--operation-mode`, `approved`) and the Rust port of the whole helper (replacing the Swift sources) have only been compiled (`cargo check` for `aarch64-apple-darwin` and `x86_64-apple-darwin`, `cargo clippy`) and unit-tested on Linux. They have not yet been run on a Mac. Run `./build.sh`, `cargo test --locked --manifest-path rust/Cargo.toml -- --ignored` (tests that need a real Mac session; none of them posts input) and the desktop E2E scripts on a Mac before relying on them.
 
 ## Opt-in window images
 
@@ -58,7 +63,7 @@ Capture targets appear in `discover.targets` with `capture_only: true`; the resp
 
 The single-window filter excludes the cursor, shadow and child windows. Images are bounded to 4,194,304 pixels, 4096 pixels per side and 8 MiB PNG; output JSON is bounded to 12 MiB while requests remain 64 KiB. Geometry and permission are checked before capture, after capture and after PNG encoding. Changed geometry, lost/replaced windows, process identity changes and permission revocation suppress output. Minimized/offscreen targets are rejected. Close remains available after loss/revocation. Screenshots are not persisted by the helper. Each ScreenCaptureKit asynchronous call has a bounded timeout and discards late completion; parent cancellation closes the helper.
 
-`tests/capture/main.swift` uses a synthetic in-memory image source to exercise default-off behavior, permission loss, identity replacement, geometry changes, coordinate transforms, limits and timeouts without capturing user apps. `tools/capture-smoke.mjs` is an explicit opt-in runtime test against only the synthetic ADLFixture app; it never captures arbitrary app windows.
+The unit tests in `rust/src/capture_broker.rs` use a synthetic in-memory image source to exercise default-off behavior, permission loss, identity replacement, geometry changes, coordinate transforms, limits and timeouts without capturing user apps. `rust/tests/smoke_capture.rs` (`cargo test --test smoke_capture -- --ignored --nocapture`, macOS only) is an explicit opt-in runtime test against only the synthetic ADLFixture app; it never captures arbitrary app windows.
 
 ## Explicit foreground interactive input
 
@@ -72,6 +77,14 @@ A surrounding-image capture preserves a prepared proof and the same armed interf
 
 A tagged listen-only event tap runs on its own thread/run loop, so genuine input detection continues while the driver is synchronous. Dedicated stdin reading recognizes `{ "op": "cancel_input", "request_id": "<active original ID>" }` out of band; it emits no separate response. Matching pre-aborts, mid-operation cancellation and EOF all stop input and release a held left button before the original response. A bounded serial dispatcher prevents nested broker requests during capture's run-loop waits. Cancellation history and pending-request overflow fail closed. Unexpected helper death requires the parent fallback `--release-input`: an owner-only durable journal records the helper's possible left-button and fixed key-code 0/51 ownership before DOWN. Tagged UP receipt and released-state checks precede journal clearing. Recovery first acquires the same exclusive lease, releases only recorded fixed inputs, verifies tagged UP receipts and released state, emits `{ "released_input": true }` and exits 0, or emits false and exits 2. An empty journal performs no input, preserving pre-existing human-held buttons and keys. Dirty or malformed journals block new sessions; recovery cannot release another live helper owner's input or synthesize arbitrary keys. Source/input/proof identities remain private and opaque in MCP responses.
 
-`tests/interactive/main.swift` adds non-input policy/path/Unicode/lease/cancellation contract checks. `tools/interactive-smoke.mjs` explicitly performs real input only into its own foreground ADLFixture drawing surface, safe allowlisted button and text field. It tests actual drag/scroll, click/fill, target/focus/hover rejection, cancellation after real mouse-down, EOF release, and real token/proof expiry. Run it only when no other native GUI test uses the same desktop.
+The unit tests in `rust/src/interactive_core.rs` and `rust/src/request.rs` add non-input policy/path/Unicode/lease/cancellation contract checks; `build/adl-macos-recovery-probe` (built from `rust/src/bin/recovery_probe.rs`) is the runtime-only probe used by the smoke runner. `rust/tests/smoke_interactive.rs` (`cargo test --test smoke_interactive -- --ignored --nocapture`, macOS only; shared JSON-line driver in `rust/tests/support/peer.rs`) explicitly performs real input only into its own foreground ADLFixture drawing surface, safe allowlisted button and text field. It tests actual drag/scroll, click/fill, target/focus/hover rejection, cancellation after real mouse-down, EOF release, and real token/proof expiry. Run it only when no other native GUI test uses the same desktop.
 
-`tools/interactive-mcp-smoke.mjs <parent-project-path>` exercises the real MCP server, Engine and native helper in both supported protocol modes against that same synthetic fixture, including surrounding-image prepare/commit, Unicode fill, drag, scroll and PNG decode/readback.
+The Rust acceptance test `desktop_acceptance::macos::macos_interactive_mcp_smoke` (native/agentdesklink/tests/desktop_acceptance.rs, ignored; run it with `-- --ignored`) exercises the real MCP server and native helper in both supported protocol modes against that same synthetic fixture, including surrounding-image prepare/commit, Unicode fill, drag, scroll and PNG decode/readback.
+
+## Rust crate and tests
+
+`rust/` is one crate (`adl-macos-core`): the library holds every rule, the binaries are `adl-macos-ax-helper` (the helper) and `adl-macos-recovery-probe` (runtime-only test probe). Platform-independent modules (`labels`, `ax_decode`, `semantic_guard`, `semantic_policy`, `semantic_node`, `capture_broker`, `interactive_core`, `lifecycle_core`, `dispatch`, `request`, `rules`, plus the earlier `capture`, `input_*`, `transport`, ...) are unit-tested on any Unix host. `rust/src/mac/` (macOS only) holds the AppKit / Accessibility / Quartz / ScreenCaptureKit bindings and the broker that drives them.
+
+- `cargo test --locked --manifest-path rust/Cargo.toml` runs the host-independent contract tests (and, on a Mac, the permission-free macOS unit tests).
+- `cargo test --locked --manifest-path rust/Cargo.toml -- --ignored` runs the `#[ignore]` tests that need a real Mac session (AppKit, a real event tap, a real CGImage). None of them posts input.
+- `cargo check --locked --target aarch64-apple-darwin --all-targets` (and `x86_64-apple-darwin`) compiles the macOS code from Linux without the SDK; it does not link.

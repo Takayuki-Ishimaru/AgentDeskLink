@@ -9,7 +9,7 @@
       "url": "https://docs.python.org/3/",
       "classification": "PUBLIC",
       "controls": [
-        {"selector": "body > .related:has(~ .document) form.inline-search input[type=\"search\"][name=\"q\"]", "actions": ["fill"]},
+        {"selector": "form.search input[type=\"search\"][name=\"q\"]", "actions": ["fill"]},
         {"selector": "a.biglink[href=\"tutorial/index.html\"]", "actions": ["click"]},
         {"selector": "a[href=\"datastructures.html\"]", "actions": ["click"]}
       ]

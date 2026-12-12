@@ -1,17 +1,20 @@
 # Linux AT-SPI2 helper
 
-`adl-linux-atspi-helper.py` is the Linux native helper for AgentDeskLink: one Python 3 script that speaks the fixed JSONL protocol v2 (`discover`, `open`, `snapshot`, `act`, `close`) over stdin/stdout, 64 KiB per line, one request at a time. At runtime it needs only the Python standard library plus `python3-gi` and `gir1.2-atspi-2.0` (and a running `at-spi2-core` bus). Gtk is used by the test fixture only. The VSIX bundles the script as `runtime/helper/adl-linux-atspi-helper`; it is copied, never compiled, and invoked through its `#!/usr/bin/python3` shebang.
+The VSIX ships the Rust executable `runtime/helper/adl-linux-atspi-helper`, built from [`native/linux-atspi-rs`](../linux-atspi-rs). It speaks JSONL protocol v2 (`discover`, `open`, `snapshot`, `act`, `close`) over stdin/stdout, with 64 KiB per line and one request at a time. Its desktop integration uses the system AT-SPI and GLib libraries and a running accessibility bus. Python, GI, and GTK are used by the reference helper and test fixtures.
 
 ```sh
-sudo apt install python3-gi gir1.2-atspi-2.0 at-spi2-core
+sudo apt install at-spi2-core
 gsettings set org.gnome.desktop.interface toolkit-accessibility true   # GNOME: let toolkits register on the bus
+cargo build --locked --release --manifest-path native/linux-atspi-rs/Cargo.toml
 ```
 
-Missing `python3-gi`/`Atspi`, no session bus or no accessibility bus are reported per request as `E_ATSPI_UNAVAILABLE` with the installation hint; the helper keeps answering and never crashes. The parent maps the code to `E_BACKEND_UNAVAILABLE` with reason `linux_accessibility_unavailable`. `libatspi` aborts the process when it cannot reach a bus, so the connection is first proven in a disposable forked child.
+Missing AT-SPI or GLib libraries and unreachable accessibility buses are reported per request as `E_ATSPI_UNAVAILABLE` with the installation hint. The parent maps the code to `E_BACKEND_UNAVAILABLE` with reason `linux_accessibility_unavailable`. The helper checks the bus in a disposable instance before starting its own AT-SPI connection because `libatspi` can terminate a process that cannot reach the bus.
 
 ## Identity
 
 `--app-id` is the exact AT-SPI application name (`Atspi.Accessible.get_name()` of the application object, normally the program name) and `--app-path` the absolute canonical executable. A process matches only if its AT-SPI name equals `--app-id` and `/proc/<pid>/exe` resolves to `realpath(--app-path)`; interpreted applications therefore use the interpreter path (for example `/usr/bin/python3.12`, not the script). Targets are the application's `frame`, `dialog` and `window` children. Each target is bound to the process ID, the kernel start time (`/proc/<pid>/stat` field 22) and the exact window accessible; target IDs are opaque and random, stay stable while the same window lives, and are never reissued to a recreated window. Loss, hiding or replacement yields `E_TARGET_NOT_FOUND`; sessions bound to a lost target are dropped. There is no title, order or geometry matching and no silent rebinding.
+
+`--all-apps` discovers eligible accessibility windows across the desktop, up to 32 targets. Each target still pins its actual executable, process start time, and window accessible. A separate operation policy enables mutations.
 
 Find the application name of a running program:
 
@@ -32,7 +35,7 @@ A bounded depth-first traversal (at most 1,000 nodes, 3.5 s, and a 60,000-byte r
 
 ## Act and policy
 
-`act` requires `target_id`, `session_id`, `element_id`, the current `expected_revision` and `action`; unknown fields fail with `E_BAD_REQUEST`. Before dispatch the helper revalidates the process, window, element identity (role, accessible ID, name, still inside the window, still enabled) and the policy, then samples the active window across the desktop and the focused element inside the target window. After dispatch it samples again. If the set of ACTIVE windows changed - another window or application took the active state - it returns `E_FOCUS_CHANGED` with `may_have_executed: true` and drops the session; the parent maps that code to the public reason `desktop_focus_changed`, which says to check the screen and open a new session. If only the focused element inside the target window moved (a page tab switch, for example) the action counts as applied: the reply is `{"applied": true, "focus_moved": true}`, the session survives and the parent surfaces a `focus_moved` action warning, but its revision goes stale, so every further `act` fails with `E_STALE_REVISION` until a new `snapshot` observes the window again. Discovery reports `focus_control: "probe_guarded_semantic"`: this is a best-effort before/after probe, not a guarantee against asynchronous application behaviour, and it does not sample the pointer because the helper never moves it.
+`act` requires `target_id`, `session_id`, `element_id`, the current `expected_revision` and `action`; unknown fields fail with `E_BAD_REQUEST`. Before dispatch the helper revalidates the process, window, element identity (role, accessible ID, name, still inside the window, still enabled) and the policy, then samples the active window across the desktop and the focused element inside the target window. After dispatch it samples again. The focused elements come from one AT-SPI Collection query that the application answers over its whole window (GTK 3 and other ATK toolkits). Where the application offers no such query (GTK 4, Qt), the helper uses the focused elements that its last snapshot recorded while it visited every node, as long as each still has the focused state and the application has reported no focus change since; otherwise it visits every node of the window again (at most 1,000 nodes within 2 s) and refuses the action with `E_INTERFERENCE_RISK` before dispatch when that cannot be completed. If the set of ACTIVE windows changed - another window or application took the active state - it returns `E_FOCUS_CHANGED` with `may_have_executed: true` and drops the session; the parent maps that code to the public reason `desktop_focus_changed`, which says to check the screen and open a new session. If only the focused element inside the target window moved (a page tab switch, for example) the action counts as applied: the reply is `{"applied": true, "focus_moved": true}`, the session survives and the parent surfaces a `focus_moved` action warning, but its revision goes stale, so every further `act` fails with `E_STALE_REVISION` until a new `snapshot` observes the window again. Discovery reports `focus_control: "probe_guarded_semantic"`: this is a best-effort before/after probe, not a guarantee against asynchronous application behaviour, and it does not sample the pointer because the helper never moves it.
 
 | action | mechanism | readback |
 | --- | --- | --- |
@@ -58,8 +61,10 @@ Sensitive controls are refused in every tier (`E_PRIVACY_BLOCKED`). `strict_isol
 
 ```sh
 sudo apt install xvfb at-spi2-core gir1.2-atspi-2.0 python3-gi gir1.2-gtk-3.0 dbus-x11
+export ADL_LINUX_ATSPI_HELPER="$PWD/native/linux-atspi-rs/target/release/adl-linux-atspi-helper"
 native/linux-atspi/tests/run-xvfb.sh python3 -m unittest -v native/linux-atspi/tests/test_helper.py
-npm run build:tsc && native/linux-atspi/tests/run-xvfb.sh node --test --test-timeout=60000 --test-force-exit dist/tests/linux-atspi-e2e.test.js
+# MCP-level acceptance with the packaged layout (Rust, ignored by default):
+native/linux-atspi/tests/run-xvfb.sh cargo test --locked --manifest-path native/linux-atspi-rs/Cargo.toml --test packaged_acceptance -- --ignored --test-threads=1
 ```
 
 The `linux-atspi` CI job runs these commands and the scenario tests below on `ubuntu-24.04`. Plain Xvfb has no window manager, so `STATE_ACTIVE` is usually empty there and the focus probe only compares before and after. Verification on a real GNOME/KDE session with other focused applications remains a manual acceptance step.
