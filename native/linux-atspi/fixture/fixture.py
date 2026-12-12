@@ -14,7 +14,8 @@ import sys
 import gi
 
 gi.require_version('Gtk', '3.0')
-from gi.repository import GLib, Gtk  # noqa: E402
+gi.require_version('GdkX11', '3.0')
+from gi.repository import GdkX11, GLib, Gtk  # noqa: E402
 
 GLib.set_prgname(os.environ.get('ADL_FIXTURE_APP_NAME', 'adl-fixture'))
 CONTROL = os.environ.get('ADL_FIXTURE_CONTROL', '')
@@ -65,6 +66,16 @@ box.pack_start(disabled, False, False, 0)
 other = [None]
 
 
+def present_with_current_time(win):
+    # A semantic click has no input-event timestamp. Openbox can refuse to
+    # activate the window when Gtk presents it with stale user time.
+    surface = win.get_window()
+    if isinstance(surface, GdkX11.X11Window):
+        win.present_with_time(GdkX11.x11_get_server_time(surface))
+    else:
+        win.present()
+
+
 def activate_other(_button=None):
     # Test-only focus thief: presents a second top-level window, so the window manager moves the active window away.
     if other[0] is None:
@@ -73,7 +84,7 @@ def activate_other(_button=None):
         win.add(accessible(Gtk.Entry(), 'OtherText', 'Other'))
         win.show_all()
         other[0] = win
-    other[0].present()
+    present_with_current_time(other[0])
 
 
 steal = accessible(Gtk.Button(label='Steal window focus'), 'FixtureStealWindow')
@@ -146,7 +157,7 @@ def poll():
         elif command == 'activate-other':
             activate_other()
         elif command == 'activate-main':
-            window.present()
+            present_with_current_time(window)
         elif command == 'close-other' and other[0] is not None:
             other[0].destroy()
             other[0] = None

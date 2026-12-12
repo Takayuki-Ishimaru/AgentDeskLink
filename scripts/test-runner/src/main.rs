@@ -154,7 +154,11 @@ const CHROMIUM: &[ChromiumStep] = &[
             "panel_webview",
         ],
         display: &["visible_native_browser_opens_scoped_window_from_config", "native_visible_handoff_needs_approval"],
-        public: &["native_public_https", "default_grants_open_an_unregistered_public_https_page"],
+        public: &[
+            "native_public_https",
+            "default_grants_open_an_unregistered_public_https_page",
+            "standard_hover_works_on_a_public_https_page",
+        ],
     },
 ];
 
@@ -861,6 +865,7 @@ mod tests {
         assert!(step.args.contains(&"--test-threads=1".to_owned()));
         assert!(step.args.contains(&"--include-ignored".to_owned()));
         assert!(step.args.windows(2).any(|pair| pair == ["--skip", "native_public_https"]));
+        assert!(step.args.windows(2).any(|pair| pair == ["--skip", "standard_hover_works_on_a_public_https_page"]));
         assert!(step.args.windows(2).any(|pair| pair == ["--test", "panel_webview"]));
         let linux = plan_for(
             Host::Linux,
@@ -873,6 +878,11 @@ mod tests {
             .unwrap();
         assert!(step.args.contains(&"--test-threads=2".to_owned()));
         assert!(!step.args.contains(&"--skip".to_owned()));
+        let public = linux
+            .iter()
+            .find(|step| step.label.contains("Chromium") && step.dir == "native/agentdesklink")
+            .unwrap();
+        assert!(!public.args.windows(2).any(|pair| pair == ["--skip", "standard_hover_works_on_a_public_https_page"]));
         let default_linux = plan_for(Host::Linux, &[], true);
         assert!(default_linux.iter().any(|step| step.args.contains(&"--test-threads=4".to_owned())));
     }

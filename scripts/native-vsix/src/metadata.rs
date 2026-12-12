@@ -5,11 +5,12 @@ use std::fmt::Write;
 use std::io;
 
 pub const NATIVE_README: &str = concat!(
-    "# AgentDeskLink\n\n",
+    "# AgentDeskLink Native\n\n",
     "Install Chrome, Edge or Chromium to use browser controls.\n\n",
     "Open AgentDeskLink in a trusted VS Code workspace and check the effective permissions and allowed sites and apps. ",
     "A fresh setup enables All operations, which can send writes without a separate confirmation. ",
     "Choose Read only, Standard or Ask for approval to restrict operations.\n\n",
+    "Windows uses UI Automation, macOS uses Accessibility, and Linux uses AT-SPI. ",
     "On macOS, desktop control requires Accessibility permission and image capture requires Screen Recording. ",
     "On Linux, desktop control requires AT-SPI2.\n\n",
     "[Installation, updates and known limitations](https://github.com/Takayuki-Ishimaru/AgentDeskLink/tree/main/release-docs)\n",

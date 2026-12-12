@@ -640,6 +640,7 @@ fn open(program: &Path, scratch: &Path, extension: &Path, packaged: bool, level:
         flag
     };
     let mut arguments: Vec<OsString> = [
+        "--disable-gpu",
         "--skip-welcome",
         "--skip-release-notes",
         "--disable-updates",
@@ -647,9 +648,6 @@ fn open(program: &Path, scratch: &Path, extension: &Path, packaged: bool, level:
     ]
     .map(OsString::from)
     .to_vec();
-    if !cfg!(target_os = "macos") {
-        arguments.push("--disable-gpu".into());
-    }
     if cfg!(target_os = "linux") && env::var_os("ADL_VSCODE_NO_SANDBOX").is_some_and(|v| v == "1") {
         arguments.push("--no-sandbox".into());
     }
@@ -822,11 +820,19 @@ fn packaged_extension_runs_in_vscode() {
     );
     let level = level();
     let scratch = tempfile::Builder::new().prefix("adl-vscode-").tempdir().unwrap();
-    let program = vscode(scratch.path());
-    let extension = unpack_extension(&vsix, &scratch.path().join("package"));
+    // macOS' temporary directory may be under the /var symlink. The operation
+    // control writer deliberately rejects symbolic links in parent directories.
+    #[cfg(target_os = "macos")]
+    let resolved = scratch.path().canonicalize().expect("resolving the test directory");
+    #[cfg(target_os = "macos")]
+    let root = resolved.as_path();
+    #[cfg(not(target_os = "macos"))]
+    let root = scratch.path();
+    let program = vscode(root);
+    let extension = unpack_extension(&vsix, &root.join("package"));
 
     // The packaged extension: the shim starts the sidecar and relays for it.
-    let session = open(&program, scratch.path(), &extension, true, level);
+    let session = open(&program, root, &extension, true, level);
     let trace = Trace(read_trace(&session.output.trace));
     session.assert_completed(&trace);
     assert!(!trace.0.is_empty(), "the sidecar wrote no trace: it did not start");
@@ -845,7 +851,7 @@ fn packaged_extension_runs_in_vscode() {
     // Without a native runtime the extension still activates and registers its
     // commands (the entry checks both), and no sidecar runs.
     fs::remove_dir_all(extension.join("runtime")).unwrap();
-    let session = open(&program, scratch.path(), &extension, false, level);
+    let session = open(&program, root, &extension, false, level);
     session.assert_completed(&Trace(trace_records(&session.output.trace)));
     thread::sleep(Duration::from_secs(2));
     assert!(!session.output.trace.exists(), "a sidecar ran without a runtime");

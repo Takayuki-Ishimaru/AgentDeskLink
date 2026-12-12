@@ -2,6 +2,9 @@ name: Beta validation
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
+env:
+  # Runtime verification applies the distributable's size limit to test binaries too.
+  CARGO_PROFILE_DEV_DEBUG: '0'
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -12,6 +15,7 @@ jobs:
     # of the shim, the formatting check and the Chromium-bound tests, including the settings panel
     # in a real page. The last flag makes the run fail if anything starts Node.js or its package manager.
     strategy:
+      fail-fast: false
       matrix:
         # The native helper currently builds with Visual Studio 2022.
         os: [macos-latest, windows-2022, ubuntu-24.04]
