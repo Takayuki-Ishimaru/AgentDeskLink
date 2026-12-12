@@ -14,6 +14,7 @@
 //! | `ADL_VSCODE_VISIBLE` | Windows: `1` shows the window. By default VS Code runs on a private desktop, where it is not visible and cannot take the focus |
 //! | `ADL_VSCODE_HOST_SETTLE_MS` | Pause of the test entry between its steps (default 2000) |
 //! | `ADL_VSCODE_NO_SANDBOX` | Linux: `1` passes `--no-sandbox` (containers without a setuid sandbox) |
+//! | `ADL_VSCODE_HOSTED_MAC_CONTROL` | Hosted macOS: classify missing Webview execution only if a stock VS Code Webview also fails |
 //!
 //! Linux without a display wraps the start in `xvfb-run`.
 
@@ -506,11 +507,18 @@ struct RunOutput {
     trace: PathBuf,
     entry_done: PathBuf,
     packaged: bool,
+    hosted_mac_control: bool,
 }
 
 impl RunOutput {
     fn entry_completed(&self) -> bool {
-        fs::read(&self.entry_done).is_ok_and(|bytes| bytes == b"ok\n")
+        fs::read(&self.entry_done).is_ok_and(|bytes| bytes == b"ok\n") || self.stock_webview_unavailable()
+    }
+
+    fn stock_webview_unavailable(&self) -> bool {
+        self.packaged
+            && self.hosted_mac_control
+            && fs::read(&self.entry_done).is_ok_and(|bytes| bytes == b"stock-webview-unavailable\n")
     }
 
     fn completed_before_app_exit(&self) -> bool {
@@ -625,6 +633,10 @@ fn open(program: &Path, scratch: &Path, extension: &Path, packaged: bool, level:
         trace: root.join("trace.jsonl"),
         entry_done: root.join("entry-done"),
         packaged,
+        hosted_mac_control: cfg!(target_os = "macos")
+            && packaged
+            && level == Level::Full
+            && env::var_os("ADL_VSCODE_HOSTED_MAC_CONTROL").is_some_and(|value| value == "1"),
     };
     for directory in [&profile.join("User"), &workspace, &root.join("extensions")] {
         fs::create_dir_all(directory).unwrap();
@@ -642,7 +654,6 @@ fn open(program: &Path, scratch: &Path, extension: &Path, packaged: bool, level:
         flag
     };
     let mut arguments: Vec<OsString> = [
-        "--disable-gpu",
         "--skip-welcome",
         "--skip-release-notes",
         "--disable-updates",
@@ -650,6 +661,9 @@ fn open(program: &Path, scratch: &Path, extension: &Path, packaged: bool, level:
     ]
     .map(OsString::from)
     .to_vec();
+    if !cfg!(target_os = "macos") {
+        arguments.push("--disable-gpu".into());
+    }
     if cfg!(target_os = "linux") && env::var_os("ADL_VSCODE_NO_SANDBOX").is_some_and(|v| v == "1") {
         arguments.push("--no-sandbox".into());
     }
@@ -662,7 +676,10 @@ fn open(program: &Path, scratch: &Path, extension: &Path, packaged: bool, level:
         flag("--extensionTestsPath=", &entry),
         workspace.into_os_string(),
     ]);
-    let changes = environment(&root.join("home"), &output, packaged && level == Level::Full);
+    let mut changes = environment(&root.join("home"), &output, packaged && level == Level::Full);
+    if output.hosted_mac_control {
+        changes.push(("ADL_VSCODE_HOSTED_MAC_CONTROL".into(), Some("1".into())));
+    }
     let exit = start(program, &arguments, &changes, &output);
     Session {
         exit,
@@ -747,7 +764,7 @@ impl Trace {
     }
 }
 
-fn assert_wire(trace: &Trace, level: Level) {
+fn assert_wire(trace: &Trace, level: Level, stock_webview_unavailable: bool) {
     assert!(clean_session(&trace.0), "expected one clean sidecar session:\n{}", trace.dump());
 
     // `initialize` is the first message and succeeds with protocol 1.
@@ -804,12 +821,16 @@ fn assert_wire(trace: &Trace, level: Level) {
     assert_eq!(definitions(&trace.0[after]), Some(0), "no definition after the stop");
     let (opened, panel) = trace.exchange(commands[2].0, "recv", "panel.open", |_| true);
     assert!(panel["result"].is_object(), "{}", trace.dump());
-    let ready = trace.position(opened, "settings Webview ready message", |line| {
-        line["dir"] == "recv"
-            && line["method"] == "panel.message"
-            && line["params"]["message"]["type"] == "ready"
-    });
-    trace.position(ready, "panel.post after ready", |line| {
+    let render_from = if stock_webview_unavailable {
+        opened
+    } else {
+        trace.position(opened, "settings Webview ready message", |line| {
+            line["dir"] == "recv"
+                && line["method"] == "panel.message"
+                && line["params"]["message"]["type"] == "ready"
+        })
+    };
+    trace.position(render_from, "settings render", |line| {
         line["dir"] == "send" && line["method"] == "panel.post"
     });
 }
@@ -843,7 +864,11 @@ fn packaged_extension_runs_in_vscode() {
     // Shown with `--nocapture`: what the shim and the sidecar exchanged.
     println!("sidecar trace ({} lines):
 {}", trace.0.len(), trace.dump());
-    assert_wire(&trace, level);
+    let stock_webview_unavailable = session.output.stock_webview_unavailable();
+    if stock_webview_unavailable {
+        eprintln!("The stock VS Code Webview did not run its script on the hosted Mac. The settings markup and render exchange are still checked.");
+    }
+    assert_wire(&trace, level, stock_webview_unavailable);
     if level == Level::Full {
         let control = session
             .profile
@@ -868,6 +893,7 @@ fn recovery_of_a_lingering_app_needs_completion_and_expected_sidecar_state() {
         trace: scratch.path().join("trace.jsonl"),
         entry_done: scratch.path().join("entry-done"),
         packaged: true,
+        hosted_mac_control: false,
     };
     assert!(!output.completed_before_app_exit());
     let start = "{\"event\":\"start\"}\n";
@@ -875,6 +901,10 @@ fn recovery_of_a_lingering_app_needs_completion_and_expected_sidecar_state() {
     fs::write(&output.trace, &clean).unwrap();
     fs::write(&output.entry_done, b"incomplete\n").unwrap();
     assert!(!output.completed_before_app_exit());
+    fs::write(&output.entry_done, b"stock-webview-unavailable\n").unwrap();
+    assert!(!output.completed_before_app_exit());
+    output.hosted_mac_control = true;
+    assert!(output.completed_before_app_exit());
     fs::write(&output.entry_done, b"ok\n").unwrap();
     assert!(output.completed_before_app_exit());
     fs::write(&output.trace, format!("{clean}{start}")).unwrap();

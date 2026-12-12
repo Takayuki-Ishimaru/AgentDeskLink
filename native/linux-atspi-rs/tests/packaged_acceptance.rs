@@ -639,8 +639,9 @@ fn packaged_linux_atspi() {
         session.close(&mut client);
     }
 
-    let value = "Managed Linux fixture approval";
-    let broker = Broker::start(EPOCH, &app, value);
+    let denied_value = "Managed Linux fixture denial";
+    let approved_value = "Managed Linux fixture approval";
+    let broker = Broker::start(EPOCH, &app, [denied_value, approved_value]);
     descriptor["generation"] = json!("managed-ask");
     descriptor["env"]["ADL_MCP_PERMISSIONS"] = json!(permissions("ask"));
     descriptor["env"]["ADL_APPROVAL_URL"] = json!(broker.origin);
@@ -653,19 +654,24 @@ fn packaged_linux_atspi() {
         "ask"
     );
     let session = open_fixture(&mut client, &mut fixture, &app, false);
-    let denied = session.prepare(&mut client, value, "pending");
+    let denied = session.prepare(&mut client, denied_value, "pending");
     assert_eq!(client.call("adl_act", denied.clone())["status"], "pending");
     session.assert_unchanged(&mut client);
     broker.decide(&denied["confirmation_id"], false);
     client.refuse("adl_act", denied, "E_APPROVAL_DENIED");
     session.assert_unchanged(&mut client);
-    let approved = session.prepare(&mut client, value, "pending");
+    client.refuse(
+        "adl_prepare_desktop",
+        session.intent(denied_value),
+        "E_APPROVAL_DENIED",
+    );
+    let approved = session.prepare(&mut client, approved_value, "pending");
     broker.decide(&approved["confirmation_id"], true);
     assert_eq!(
         client.call("adl_approvals", session.reference())["status"],
         "approved"
     );
-    session.assert_filled(&mut client, approved, value);
+    session.assert_filled(&mut client, approved, approved_value);
     broker.verify_consumed();
     session.close(&mut client);
     let gone = open_fixture(&mut client, &mut fixture, &app, false);

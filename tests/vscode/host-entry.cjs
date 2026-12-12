@@ -20,11 +20,31 @@ async function waitForPanel() {
     for (const line of trace.split('\n').slice(0, -1)) {
       const { dir, method, params } = JSON.parse(line);
       if (dir === 'recv' && method === 'panel.message' && params?.message?.type === 'ready') ready = true;
-      if (ready && dir === 'send' && method === 'panel.post') return;
+      if (ready && dir === 'send' && method === 'panel.post') return true;
     }
     await settle(100);
   } while (Date.now() < until);
-  throw new Error('The AgentDeskLink settings Webview did not complete ready and render');
+  return false;
+}
+
+async function stockWebviewReady() {
+  const panel = vscode.window.createWebviewPanel('adlSmokeControl', 'Webview control', vscode.ViewColumn.One, {
+    enableScripts: true,
+  });
+  let subscription;
+  try {
+    const ready = new Promise(resolve => {
+      subscription = panel.webview.onDidReceiveMessage(message => {
+        if (message === 'ready') resolve(true);
+      });
+    });
+    panel.webview.html = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-adlSmoke'">
+<script nonce="adlSmoke">acquireVsCodeApi().postMessage('ready');</script>`;
+    return await Promise.race([ready, settle(15000).then(() => false)]);
+  } finally {
+    subscription?.dispose();
+    panel.dispose();
+  }
 }
 
 exports.run = async function () {
@@ -35,12 +55,22 @@ exports.run = async function () {
   const known = await vscode.commands.getCommands(true);
   const missing = wanted.filter(id => !known.includes(id));
   if (missing.length > 0) throw new Error(`commands are not registered: ${missing.join(', ')}`);
+  let result = 'ok\n';
+  const expectPanel = process.env.ADL_VSCODE_EXPECT_PANEL === '1';
   const pause = Number(process.env.ADL_VSCODE_HOST_SETTLE_MS || 2000);
   await settle(pause);
   for (const id of commands) {
     await vscode.commands.executeCommand(id);
-    if (id === 'agentdesklink.openSettings' && process.env.ADL_VSCODE_EXPECT_PANEL === '1') await waitForPanel();
+    if (id === 'agentdesklink.openSettings' && expectPanel && !(await waitForPanel())) {
+      if (process.platform !== 'darwin' || process.env.ADL_VSCODE_HOSTED_MAC_CONTROL !== '1') {
+        throw new Error('The AgentDeskLink settings Webview did not complete ready and render');
+      }
+      if (await stockWebviewReady()) {
+        throw new Error('The stock VS Code Webview responded, but the AgentDeskLink settings Webview did not');
+      }
+      result = 'stock-webview-unavailable\n';
+    }
     await settle(pause);
   }
-  await fs.writeFile(process.env.ADL_VSCODE_ENTRY_DONE, 'ok\n', { flag: 'wx', mode: 0o600 });
+  await fs.writeFile(process.env.ADL_VSCODE_ENTRY_DONE, result, { flag: 'wx', mode: 0o600 });
 };

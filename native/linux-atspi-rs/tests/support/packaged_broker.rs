@@ -50,7 +50,7 @@ pub struct Broker {
 }
 
 impl Broker {
-    pub fn start(epoch: &str, application: &str, value: &str) -> Self {
+    pub fn start(epoch: &str, application: &str, values: [&str; 2]) -> Self {
         let socket = TcpListener::bind("127.0.0.1:0").unwrap();
         socket.set_nonblocking(true).unwrap();
         let origin = format!("http://{}", socket.local_addr().unwrap());
@@ -59,7 +59,7 @@ impl Broker {
         let credential = format!("Bearer {token}");
         let epoch = epoch.to_owned();
         let application = application.to_owned();
-        let value = value.to_owned();
+        let values = values.map(str::to_owned);
         let state = Arc::new(Mutex::new(State::default()));
         let live = state.clone();
         let stopped = Arc::new(AtomicBool::new(false));
@@ -68,7 +68,7 @@ impl Broker {
             while !stop.load(Ordering::Acquire) {
                 match socket.accept() {
                     Ok((stream, _)) => {
-                        serve(stream, &live, &credential, &epoch, &application, &value)
+                        serve(stream, &live, &credential, &epoch, &application, &values)
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(5));
@@ -118,7 +118,7 @@ fn serve(
     credential: &str,
     epoch: &str,
     application: &str,
-    value: &str,
+    values: &[String; 2],
 ) {
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
@@ -170,7 +170,11 @@ fn serve(
     let mut state = state.lock().unwrap();
     if method == "POST" {
         assert_eq!(path, "/v1/requests");
-        assert!(matches!(state.status, Status::Empty | Status::Denied));
+        let expected_value = match state.status {
+            Status::Empty => &values[0],
+            Status::Denied => &values[1],
+            ref other => panic!("unexpected new approval after {other:?}"),
+        };
         state.ticket = serde_json::from_slice(&body).unwrap();
         assert_eq!(state.ticket["control_epoch"], epoch);
         let summary = &state.ticket["summary"];
@@ -178,7 +182,7 @@ fn serve(
         assert_eq!(summary["application"], application);
         assert_eq!(summary["action"], "fill");
         assert_eq!(summary["name"], "Name");
-        assert_eq!(summary["value"]["preview"], value);
+        assert_eq!(summary["value"]["preview"].as_str(), Some(expected_value.as_str()));
         state.status = Status::Pending;
     } else {
         let id = state.ticket["request_id"].as_str().unwrap();

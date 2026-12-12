@@ -270,11 +270,10 @@ fn a_digest_mismatch_never_installs() {
     let seen = finish(&mut peer, id);
     assert_eq!(site.downloads(), 1, "downloaded before hashing");
     assert!(installs(&seen).is_empty());
-    assert!(
-        !seen
-            .iter()
-            .any(|(method, params)| method == "ui.message" && params["items"].is_array())
-    );
+    // A failed manual update can show a warning without offering any action.
+    assert!(!seen.iter().any(|(method, params)| {
+        method == "ui.message" && params["items"].as_array().is_some_and(|items| !items.is_empty())
+    }));
 }
 
 // Replaces 'notification-only mode never downloads and a digest mismatch never installs'

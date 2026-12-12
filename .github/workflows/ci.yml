@@ -182,6 +182,7 @@ jobs:
         env:
           # The downloaded VS Code has no setuid sandbox helper on the Linux runner.
           ADL_VSCODE_NO_SANDBOX: ${{ runner.os == 'Linux' && '1' || '' }}
+          ADL_VSCODE_HOSTED_MAC_CONTROL: ${{ runner.os == 'macOS' && runner.environment == 'github-hosted' && '1' || '' }}
         run: |
           set -euo pipefail
           version="$(cargo run --quiet --locked --manifest-path scripts/native-vsix/Cargo.toml -- project-version --project .)"
@@ -251,6 +252,7 @@ jobs:
         shell: bash
         env:
           ADL_VSCODE_NO_SANDBOX: ${{ runner.os == 'Linux' && '1' || '' }}
+          ADL_VSCODE_HOSTED_MAC_CONTROL: ${{ runner.os == 'macOS' && runner.environment == 'github-hosted' && '1' || '' }}
         run: |
           set -euo pipefail
           version="$(cargo run --quiet --locked --manifest-path scripts/native-vsix/Cargo.toml -- project-version --project .)"
