@@ -24,7 +24,7 @@ use std::{
     env,
     ffi::OsString,
     fs::{self, File},
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -865,10 +865,15 @@ fn packaged_extension_runs_in_vscode() {
     println!("sidecar trace ({} lines):
 {}", trace.0.len(), trace.dump());
     let stock_webview_unavailable = session.output.stock_webview_unavailable();
-    if stock_webview_unavailable {
-        eprintln!("The stock VS Code Webview did not run its script on the hosted Mac. The settings markup and render exchange are still checked.");
-    }
     assert_wire(&trace, level, stock_webview_unavailable);
+    if session.output.hosted_mac_control {
+        let result = if stock_webview_unavailable {
+            "The stock VS Code Webview could not run its script on the hosted Mac. The settings markup and render exchange passed."
+        } else {
+            "The AgentDeskLink settings Webview completed ready and render on the hosted Mac."
+        };
+        let _ = writeln!(io::stderr().lock(), "{result}");
+    }
     if level == Level::Full {
         let control = session
             .profile

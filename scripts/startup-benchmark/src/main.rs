@@ -107,9 +107,13 @@ fn attempt(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    use std::{os::unix::fs::PermissionsExt, sync::Mutex};
+
+    // Keep a concurrent fork from inheriting a writable server fixture.
+    static SERVER_FIXTURES: Mutex<()> = Mutex::new(());
 
     fn fake_attempt(script: &str) -> Value {
+        let _guard = SERVER_FIXTURES.lock().unwrap_or_else(|error| error.into_inner());
         let directory = tempfile::tempdir().unwrap();
         let server = directory.path().join("server");
         let config = directory.path().join("settings.json");

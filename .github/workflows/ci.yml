@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         # The native helper currently builds with Visual Studio 2022.
-        os: [macos-latest, windows-2022, ubuntu-24.04]
+        os: [macos-15, windows-2022, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -41,7 +41,13 @@ jobs:
           set -euo pipefail
           case "$RUNNER_OS" in
             Linux) chrome=/opt/google/chrome/chrome ;;
-            macOS) chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ;;
+            macOS)
+              chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+              # Config tests require real parent paths, and browser IPC needs a short path.
+              test_tmp=$(mktemp -d /private/tmp/adl-browser.XXXXXXXX)
+              trap 'rm -rf -- "$test_tmp"' EXIT
+              export TMPDIR="$test_tmp"
+              ;;
             Windows) chrome="C:/Program Files/Google/Chrome/Application/chrome.exe" ;;
           esac
           test -f "$chrome"
@@ -151,7 +157,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # The pinned VS Code desktop test needs stable window and Webview behavior.
+          - os: macos-15
             target: darwin-arm64
           - os: ubuntu-24.04
             target: linux-x64
@@ -204,6 +211,9 @@ jobs:
             export CHROME_DEVEL_SANDBOX=/opt/google/chrome/chrome-sandbox
           else
             export ADL_NATIVE_TEST_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+            test_tmp=$(mktemp -d /private/tmp/adl-packaged.XXXXXXXX)
+            trap 'rm -rf -- "$test_tmp"' EXIT
+            export TMPDIR="$test_tmp"
           fi
           test -x "$ADL_NATIVE_TEST_SERVER"
           test -x "$ADL_NATIVE_TEST_CHROMIUM"
@@ -225,7 +235,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-2022, ubuntu-24.04]
+        os: [macos-15, windows-2022, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:

@@ -7,11 +7,14 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
+    sync::Mutex,
 };
 
 const RUNNER: &str = env!("CARGO_BIN_EXE_test-runner");
 const DENIED_EXIT: i32 = 97;
 const DENY_LOG: &str = "ADL_DENY_NODE_LOG";
+// A concurrent fork can briefly inherit a writable fixture and make exec fail.
+static PROCESS_FIXTURES: Mutex<()> = Mutex::new(());
 
 fn scratch(name: &str) -> PathBuf {
     let dir = env::temp_dir().join(format!("adl-deny-node-test-{name}-{}", std::process::id()));
@@ -34,6 +37,7 @@ fn lines(log: &Path) -> Vec<String> {
 
 #[test]
 fn the_stand_ins_fail_loudly_and_record_every_call() {
+    let _guard = PROCESS_FIXTURES.lock().unwrap_or_else(|error| error.into_inner());
     let dir = scratch("direct");
     let log = dir.join("invocations.log");
     for program in ["node", "npm", "npx"] {
@@ -59,13 +63,17 @@ fn the_stand_ins_fail_loudly_and_record_every_call() {
         ]
     );
     // Without a log the call still fails.
-    let status = Command::new(stand_in(&dir, "node")).env_remove(DENY_LOG).status().unwrap();
+    let status = Command::new(dir.join(format!("node{}", env::consts::EXE_SUFFIX)))
+        .env_remove(DENY_LOG)
+        .status()
+        .unwrap();
     assert_eq!(status.code(), Some(DENIED_EXIT));
     fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn a_denied_program_found_through_path_is_the_stand_in() {
+    let _guard = PROCESS_FIXTURES.lock().unwrap_or_else(|error| error.into_inner());
     let dir = scratch("path");
     let log = dir.join("invocations.log");
     stand_in(&dir, "npm");
@@ -88,6 +96,7 @@ fn a_denied_program_found_through_path_is_the_stand_in() {
 /// Without the marker the same run passes.
 #[test]
 fn a_run_fails_when_a_step_starts_node_and_passes_when_none_does() {
+    let _guard = PROCESS_FIXTURES.lock().unwrap_or_else(|error| error.into_inner());
     if env::var_os("ADL_DENY_NODE_NESTED").is_some() {
         // The inner run: this test binary is a step of the outer runner. Start `node` if asked.
         if env::var_os("ADL_DENY_NODE_START").is_some() {
@@ -131,6 +140,7 @@ fn a_run_fails_when_a_step_starts_node_and_passes_when_none_does() {
 #[cfg(windows)]
 #[test]
 fn a_shell_on_windows_gets_the_cmd_stand_in() {
+    let _guard = PROCESS_FIXTURES.lock().unwrap_or_else(|error| error.into_inner());
     // What `--deny-node` writes beside the executables (see `DenyNode::install`): asking the
     // runner to list its plan is enough to see that it accepts the flag; the script itself is
     // exercised here in the form the runner writes it.
